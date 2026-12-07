@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14213d">
+<title>Meeting Recorder</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Meeting Recorder</h1>
+
+  <section id="idle">
+    <button id="btn-room" class="big">Record in-person meeting<small>Uses this device's microphone</small></button>
+    <button id="btn-online" class="big alt" hidden>Record online meeting<small>Captures the call's sound plus your microphone</small></button>
+    <p id="online-note" class="note" hidden>Online meetings (Zoom, Teams, Meet) can only be recorded from a computer. Open this page there.</p>
+    <p id="start-error" class="error" role="alert"></p>
+  </section>
+
+  <section id="live" hidden>
+    <div class="timer" id="timer">00:00</div>
+    <div class="meter" aria-hidden="true"><div id="level"></div></div>
+    <p class="note" id="live-note"></p>
+    <button id="btn-stop" class="big stop">Stop and save</button>
+  </section>
+
+  <section>
+    <div class="row head">
+      <h2>Recordings</h2>
+      <details class="settings">
+        <summary>Transcription settings</summary>
+        <label>Language
+          <select id="language">
+            <option value="english">English</option>
+            <option value="dutch">Dutch</option>
+            <option value="german">German</option>
+            <option value="french">French</option>
+            <option value="spanish">Spanish</option>
+            <option value="">Detect automatically</option>
+          </select>
+        </label>
+        <label>Quality
+          <select id="model">
+            <option value="Xenova/whisper-tiny">Fast (40 MB download)</option>
+            <option value="Xenova/whisper-base">Balanced (80 MB download)</option>
+            <option value="Xenova/whisper-small">Best, computer only (250 MB download)</option>
+          </select>
+        </label>
+      </details>
+    </div>
+    <p id="empty" class="note">Nothing recorded yet.</p>
+    <div id="list"></div>
+  </section>
+
+  <p class="note foot">Recordings and transcripts stay on this device. Nothing is uploaded. Tell people before you record them.</p>
+</main>
+<audio id="player" hidden></audio>
+<script src="app.js"></script>
+</body>
+</html>

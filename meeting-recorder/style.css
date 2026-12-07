@@ -1,0 +1,33 @@
+:root { --bg:#f4f5f7; --card:#fff; --ink:#14213d; --muted:#5b6475; --line:#d9dde5; --go:#1d6f42; --alt:#14213d; --stop:#b3261e; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, sans-serif; }
+main { max-width:640px; margin:0 auto; padding:16px 16px 48px; }
+h1 { font-size:1.4rem; margin:8px 0 16px; }
+h2 { font-size:1.1rem; margin:0; }
+section { margin-bottom:28px; }
+button { font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); padding:8px 12px; }
+button:disabled { opacity:.5; cursor:default; }
+button.big { display:block; width:100%; padding:18px; margin-bottom:12px; border:0; background:var(--go); color:#fff; font-size:1.1rem; font-weight:600; }
+button.big small { display:block; font-weight:400; font-size:.85rem; opacity:.9; margin-top:2px; }
+button.big.alt { background:var(--alt); }
+button.big.stop { background:var(--stop); }
+.note { color:var(--muted); font-size:.9rem; margin:8px 0; }
+.error { color:var(--stop); font-size:.95rem; margin:8px 0; }
+.error:empty { display:none; }
+.timer { font-size:3.2rem; font-weight:700; text-align:center; font-variant-numeric:tabular-nums; }
+.meter { height:10px; background:var(--line); border-radius:5px; overflow:hidden; margin:8px 0 12px; }
+#level { height:100%; width:0; background:var(--go); transition:width .1s; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.row.head { justify-content:space-between; align-items:flex-start; margin-bottom:8px; }
+.settings { font-size:.9rem; color:var(--muted); }
+.settings label { display:block; margin-top:8px; }
+.settings select { font:inherit; margin-left:6px; max-width:100%; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.card h3 { margin:0; font-size:1rem; overflow-wrap:anywhere; }
+.card .meta { color:var(--muted); font-size:.85rem; margin:2px 0 10px; }
+.card .status { font-size:.9rem; color:var(--muted); margin:10px 0 0; }
+.card .status.error { color:var(--stop); }
+.transcript { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; max-height:50vh; overflow:auto; font-size:.95rem; }
+.transcript p { margin:0 0 8px; }
+.transcript time { color:var(--muted); font-size:.8rem; margin-right:6px; font-variant-numeric:tabular-nums; }
+.foot { margin-top:32px; }

@@ -1,0 +1,414 @@
+// Meeting Recorder. Everything stays on this device: audio and transcripts
+// live in the browser's own storage (IndexedDB), nothing is uploaded.
+//
+// Audio is saved in parts of a few minutes each. Each part is a complete file
+// on its own, so a long meeting can be transcribed one part at a time without
+// loading an hour of sound into memory, and a crash loses seconds, not the
+// meeting.
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const PART_MS = (Number(params.get('part')) || 300) * 1000;
+  const SLICE_MS = 5000;
+
+  // ---------- storage ----------
+  let dbPromise = null;
+  function db() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open('meeting-recorder', 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('meetings', { keyPath: 'id' });
+          req.result.createObjectStore('chunks', { autoIncrement: true }).createIndex('meeting', 'meetingId');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbPromise;
+  }
+  async function tx(store, mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction(store, mode);
+      const out = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(out && 'result' in out ? out.result : undefined);
+      t.onerror = t.onabort = () => reject(t.error);
+    });
+  }
+  const putMeeting = (m) => tx('meetings', 'readwrite', (s) => s.put(m));
+  const allMeetings = () => tx('meetings', 'readonly', (s) => s.getAll());
+  const addChunk = (c) => tx('chunks', 'readwrite', (s) => s.add(c));
+  const chunksOf = (id) => tx('chunks', 'readonly', (s) => s.index('meeting').getAll(id));
+  async function deleteMeeting(id) {
+    await tx('chunks', 'readwrite', (s) => {
+      s.index('meeting').openKeyCursor(IDBKeyRange.only(id)).onsuccess = (e) => {
+        const c = e.target.result;
+        if (c) { s.delete(c.primaryKey); c.continue(); }
+      };
+    });
+    await tx('meetings', 'readwrite', (s) => s.delete(id));
+  }
+  async function partBlobs(meeting) {
+    const chunks = await chunksOf(meeting.id);
+    const parts = [];
+    chunks.sort((a, b) => a.part - b.part || a.seq - b.seq);
+    for (const c of chunks) (parts[c.part] = parts[c.part] || []).push(c.blob);
+    return parts.map((blobs) => new Blob(blobs, { type: meeting.mime })).filter(Boolean);
+  }
+
+  // ---------- helpers ----------
+  const clock = (ms) => {
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const two = (n) => String(n).padStart(2, '0');
+    return (h ? h + ':' : '') + two(m) + ':' + two(sec);
+  };
+  const el = (tag, props, ...kids) => {
+    const n = Object.assign(document.createElement(tag), props || {});
+    for (const k of kids) n.append(k);
+    return n;
+  };
+  function download(blob, name) {
+    const a = el('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  const safeName = (s) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'meeting';
+
+  // ---------- recording ----------
+  let rec = null; // the live recording, if any
+
+  function pickMime() {
+    const options = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+    return options.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+  }
+
+  async function start(mode) {
+    $('start-error').textContent = '';
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+      $('start-error').textContent = 'This browser cannot record. Use Chrome.';
+      return;
+    }
+    const streams = [];
+    try {
+      let display = null;
+      if (mode === 'online') {
+        // The picker must be answered with a source that carries sound.
+        display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        streams.push(display);
+        if (!display.getAudioTracks().length) {
+          throw new Error('No meeting sound was shared. Start again and switch on "Also share tab audio" or "Also share system audio" in the sharing window.');
+        }
+      }
+      const mic = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: mode === 'online', noiseSuppression: mode === 'online', autoGainControl: true },
+      });
+      streams.push(mic);
+
+      const ctx = new AudioContext();
+      const out = ctx.createMediaStreamDestination();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      for (const s of [mic, display && new MediaStream(display.getAudioTracks())]) {
+        if (!s) continue;
+        const src = ctx.createMediaStreamSource(s);
+        src.connect(out); src.connect(analyser);
+      }
+
+      const now = new Date();
+      const meeting = {
+        id: 'm' + now.getTime(),
+        title: (mode === 'online' ? 'Online meeting ' : 'Meeting ') + now.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
+        startedAt: now.getTime(), durationMs: 0, mode, mime: pickMime(),
+        partStarts: [], transcript: null, status: 'recording',
+      };
+      rec = { meeting, streams, ctx, out, analyser, recorder: null, part: -1, startedAt: performance.now(), pending: [], failed: null };
+      await putMeeting(meeting);
+      nextPart();
+      rec.rotate = setInterval(nextPart, PART_MS);
+      rec.tick = setInterval(tick, 200);
+      if (display) display.getTracks().forEach((t) => t.addEventListener('ended', stop));
+      mic.getTracks().forEach((t) => t.addEventListener('ended', stop));
+      holdScreen();
+      $('idle').hidden = true; $('live').hidden = false;
+      $('live-note').textContent = mode === 'online'
+        ? 'Recording the meeting sound and your microphone. Keep this tab open.'
+        : 'Recording. The screen stays on while this page is in front; put the phone on the table.';
+      tick();
+    } catch (err) {
+      streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+      rec = null;
+      const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      $('start-error').textContent = denied
+        ? 'Recording was not allowed. Allow the microphone (and screen sharing for online meetings) and try again.'
+        : (err && err.message) || 'Could not start recording.';
+    }
+  }
+
+  // Start the next part before ending the current one, so nothing is lost
+  // between them.
+  function nextPart() {
+    if (!rec) return;
+    const r = rec, part = ++r.part, previous = r.recorder;
+    let seq = 0;
+    const opts = { audioBitsPerSecond: 48000 };
+    if (r.meeting.mime) opts.mimeType = r.meeting.mime;
+    const recorder = new MediaRecorder(r.out.stream, opts);
+    recorder.ondataavailable = (e) => {
+      if (!e.data || !e.data.size) return;
+      const write = addChunk({ meetingId: r.meeting.id, part, seq: seq++, blob: e.data })
+        .catch((err) => { r.failed = err; });
+      r.pending.push(write);
+    };
+    recorder.start(SLICE_MS);
+    r.recorder = recorder;
+    r.meeting.partStarts[part] = Math.round(performance.now() - r.startedAt);
+    r.meeting.durationMs = r.meeting.partStarts[part];
+    putMeeting(r.meeting).catch(() => { });
+    if (previous && previous.state !== 'inactive') previous.stop();
+  }
+
+  function tick() {
+    if (!rec) return;
+    $('timer').textContent = clock(performance.now() - rec.startedAt);
+    const data = new Uint8Array(rec.analyser.fftSize);
+    rec.analyser.getByteTimeDomainData(data);
+    let peak = 0;
+    for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
+    $('level').style.width = Math.min(100, Math.round((peak / 128) * 250)) + '%';
+    if (rec.failed) {
+      $('live-note').textContent = 'Storage is full or blocked: the recording is no longer being saved. Stop now.';
+      $('live-note').className = 'error';
+    }
+  }
+
+  async function stop() {
+    if (!rec) return;
+    const r = rec; rec = null;
+    clearInterval(r.rotate); clearInterval(r.tick);
+    r.meeting.durationMs = Math.round(performance.now() - r.startedAt);
+    await new Promise((resolve) => {
+      if (!r.recorder || r.recorder.state === 'inactive') return resolve();
+      r.recorder.addEventListener('stop', resolve, { once: true });
+      r.recorder.stop();
+    });
+    await Promise.all(r.pending);
+    r.streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+    r.ctx.close().catch(() => { });
+    releaseScreen();
+    r.meeting.status = 'saved';
+    await putMeeting(r.meeting);
+    $('live').hidden = true; $('idle').hidden = false;
+    $('live-note').className = 'note';
+    if (r.failed) $('start-error').textContent = 'Part of this recording could not be saved: the device ran out of storage.';
+    render();
+  }
+
+  // Keep the phone awake while recording.
+  let wake = null;
+  async function holdScreen() {
+    try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { }
+  }
+  function releaseScreen() { if (wake) { wake.release().catch(() => { }); wake = null; } }
+  document.addEventListener('visibilitychange', () => { if (rec && document.visibilityState === 'visible') holdScreen(); });
+  window.addEventListener('beforeunload', (e) => { if (rec) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- playback ----------
+  const player = $('player');
+  let playing = null;
+  async function play(meeting, button) {
+    if (playing) {
+      const same = playing.id === meeting.id;
+      player.pause(); playing.button.textContent = 'Play'; playing = null;
+      if (same) return;
+    }
+    const parts = await partBlobs(meeting);
+    if (!parts.length) return;
+    playing = { id: meeting.id, button };
+    button.textContent = 'Pause';
+    let i = 0;
+    const next = () => {
+      if (!playing || playing.id !== meeting.id) return;
+      if (i >= parts.length) { button.textContent = 'Play'; playing = null; return; }
+      if (player.src) URL.revokeObjectURL(player.src);
+      player.src = URL.createObjectURL(parts[i++]);
+      player.play().catch(() => { });
+    };
+    player.onended = next;
+    next();
+  }
+
+  // ---------- transcription ----------
+  let worker = null;
+  let busy = false;
+  // Progress and failure messages per meeting, kept across redraws of the list.
+  const notes = {};
+  function note(id, text, isError) {
+    notes[id] = { text, isError: !!isError };
+    const p = document.querySelector('[data-id="' + id + '"] .status');
+    if (p) { p.textContent = text; p.className = 'status' + (isError ? ' error' : ''); }
+  }
+
+  function transcribePart(samples, settings, onStatus) {
+    return new Promise((resolve, reject) => {
+      if (!worker) worker = new Worker('worker.js', { type: 'module' });
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'download') onStatus('Downloading the speech model (first time only): ' + Math.round((m.loaded / m.total) * 100) + '%');
+        else if (m.type === 'working') onStatus(null);
+        else if (m.type === 'done') resolve(m.chunks);
+        else if (m.type === 'error') reject(new Error(m.message));
+      };
+      worker.onerror = () => {
+        worker = null;
+        reject(new Error('The speech model could not be loaded. The first use needs an internet connection.'));
+      };
+      worker.postMessage({ audio: samples, model: settings.model, language: settings.language }, [samples.buffer]);
+    });
+  }
+
+  // Decode one part straight to what the model wants: one channel at 16 kHz.
+  async function decode(blob) {
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    try {
+      const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      const out = new Float32Array(buf.length);
+      for (let c = 0; c < buf.numberOfChannels; c++) {
+        const ch = buf.getChannelData(c);
+        for (let i = 0; i < ch.length; i++) out[i] += ch[i] / buf.numberOfChannels;
+      }
+      return out;
+    } finally { ctx.close().catch(() => { }); }
+  }
+
+  async function transcribe(meeting) {
+    if (busy) return;
+    const setStatus = (s) => note(meeting.id, s);
+    busy = true; await render();
+    const settings = { model: $('model').value, language: $('language').value };
+    try {
+      const parts = await partBlobs(meeting);
+      const lines = [];
+      for (let i = 0; i < parts.length; i++) {
+        const label = 'Transcribing part ' + (i + 1) + ' of ' + parts.length + '. Keep this page open.';
+        setStatus(label);
+        const samples = await decode(parts[i]);
+        const chunks = await transcribePart(samples, settings, (s) => setStatus(s || label));
+        const offset = (meeting.partStarts[i] || 0) / 1000;
+        for (const c of chunks) {
+          const text = (c.text || '').trim();
+          if (text) lines.push({ t: Math.round(offset + ((c.timestamp && c.timestamp[0]) || 0)), text });
+        }
+        meeting.transcript = lines.slice();
+        await putMeeting(meeting);
+      }
+      if (!lines.length) meeting.transcript = [];
+      await putMeeting(meeting);
+      delete notes[meeting.id];
+    } catch (err) {
+      if (worker) { worker.terminate(); worker = null; }
+      note(meeting.id, 'Transcription failed: ' + err.message, true);
+    }
+    busy = false; render();
+  }
+
+  const transcriptText = (m) => (m.transcript || []).map((l) => '[' + clock(l.t * 1000) + '] ' + l.text).join('\n');
+
+  async function copyForSummary(meeting, button) {
+    const text = 'Summarise this meeting transcript. Give me: a short overview, the decisions made, action items with owners, and open questions. '
+      + 'The transcript was machine-made, so expect some wrong words and no speaker names.\n\n'
+      + 'Meeting: ' + meeting.title + '\n\n' + transcriptText(meeting);
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = 'Copied. Paste into Claude';
+    } catch (e) {
+      download(new Blob([text], { type: 'text/plain' }), safeName(meeting.title) + '-for-summary.txt');
+    }
+    setTimeout(() => { button.textContent = 'Copy for summary'; }, 4000);
+  }
+
+  // ---------- list ----------
+  async function render() {
+    const meetings = (await allMeetings()).sort((a, b) => b.startedAt - a.startedAt);
+    const list = $('list');
+    list.textContent = '';
+    $('empty').hidden = meetings.length > 0;
+    for (const m of meetings) {
+      if (rec && rec.meeting.id === m.id) continue;
+      const n = notes[m.id];
+      const status = el('p', { className: 'status' + (n && n.isError ? ' error' : ''), textContent: n ? n.text : '' });
+      const playBtn = el('button', { textContent: 'Play', onclick: () => play(m, playBtn) });
+      const hasText = m.transcript && m.transcript.length;
+      const buttons = el('div', { className: 'row' },
+        playBtn,
+        el('button', { textContent: hasText ? 'Transcribe again' : 'Transcribe', disabled: busy, onclick: () => transcribe(m) }),
+        el('button', {
+          textContent: 'Save audio', onclick: async () => {
+            const parts = await partBlobs(m);
+            const ext = m.mime.indexOf('mp4') >= 0 ? '.m4a' : '.webm';
+            parts.forEach((b, i) => download(b, safeName(m.title) + (parts.length > 1 ? '-part' + (i + 1) : '') + ext));
+          },
+        }),
+        el('button', {
+          textContent: 'Rename', onclick: async () => {
+            const t = prompt('Name this meeting', m.title);
+            if (t && t.trim()) { m.title = t.trim(); await putMeeting(m); render(); }
+          },
+        }),
+        el('button', {
+          textContent: 'Delete', onclick: async () => {
+            if (confirm('Delete "' + m.title + '" and its transcript? This cannot be undone.')) { await deleteMeeting(m.id); render(); }
+          },
+        }));
+      const card = el('div', { className: 'card' },
+        el('h3', { textContent: m.title }),
+        el('p', { className: 'meta', textContent: clock(m.durationMs) + (m.mode === 'online' ? ' · online' : ' · in person') }),
+        buttons, status);
+      card.dataset.id = m.id;
+      if (!n && m.transcript && !m.transcript.length) status.textContent = 'No speech was found in this recording.';
+      if (hasText) {
+        const copyBtn = el('button', { textContent: 'Copy for summary', onclick: () => copyForSummary(m, copyBtn) });
+        card.append(el('div', { className: 'row', style: 'margin-top:10px' },
+          copyBtn,
+          el('button', { textContent: 'Save transcript', onclick: () => download(new Blob([m.title + '\n\n' + transcriptText(m)], { type: 'text/plain' }), safeName(m.title) + '.txt') })));
+        const box = el('div', { className: 'transcript' });
+        for (const l of m.transcript) box.append(el('p', null, el('time', { textContent: clock(l.t * 1000) }), l.text));
+        card.append(box);
+      }
+      list.append(card);
+    }
+  }
+
+  // ---------- start-up ----------
+  async function init() {
+    // A recording cut short (closed tab, dead battery) keeps everything saved up to that point.
+    for (const m of await allMeetings()) {
+      if (m.status === 'recording') {
+        const chunks = await chunksOf(m.id);
+        const last = m.partStarts.length - 1;
+        const inLast = chunks.filter((c) => c.part === last).length;
+        m.durationMs = (m.partStarts[last] || 0) + inLast * SLICE_MS;
+        m.status = 'saved';
+        await putMeeting(m);
+      }
+    }
+    const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+    $('btn-online').hidden = !canShare;
+    $('online-note').hidden = canShare;
+    for (const id of ['language', 'model']) {
+      const saved = localStorage.getItem('mr-' + id);
+      if (saved !== null && [...$(id).options].some((o) => o.value === saved)) $(id).value = saved;
+      else if (id === 'model') $(id).value = 'Xenova/whisper-base';
+      $(id).onchange = () => localStorage.setItem('mr-' + id, $(id).value);
+    }
+    $('btn-room').onclick = () => start('room');
+    $('btn-online').onclick = () => start('online');
+    $('btn-stop').onclick = stop;
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+    render();
+  }
+  init();
+})();
