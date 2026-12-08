@@ -112,18 +112,25 @@
       const out = ctx.createMediaStreamDestination();
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
-      for (const s of [mic, display && new MediaStream(display.getAudioTracks())]) {
-        if (!s) continue;
-        const src = ctx.createMediaStreamSource(s);
-        src.connect(out); src.connect(analyser);
-      }
+      // Online: the microphone goes on the left channel and the call's sound on
+      // the right, so the transcript can tell my lines from everyone else's.
+      const merger = display ? ctx.createChannelMerger(2) : null;
+      const feed = (stream, channel) => {
+        const mono = ctx.createGain();
+        mono.channelCount = 1; mono.channelCountMode = 'explicit';
+        ctx.createMediaStreamSource(stream).connect(mono);
+        mono.connect(analyser);
+        if (merger) mono.connect(merger, 0, channel); else mono.connect(out);
+      };
+      feed(mic, 0);
+      if (display) { feed(new MediaStream(display.getAudioTracks()), 1); merger.connect(out); }
 
       const now = new Date();
       const meeting = {
         id: 'm' + now.getTime(),
         title: (mode === 'online' ? 'Online meeting ' : 'Meeting ') + now.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }),
         startedAt: now.getTime(), durationMs: 0, mode, mime: pickMime(),
-        partStarts: [], transcript: null, status: 'recording',
+        partStarts: [], transcript: null, status: 'recording', split: !!display,
       };
       rec = { meeting, streams, ctx, out, analyser, recorder: null, part: -1, startedAt: performance.now(), pending: [], failed: null };
       await putMeeting(meeting);
@@ -154,7 +161,7 @@
     if (!rec) return;
     const r = rec, part = ++r.part, previous = r.recorder;
     let seq = 0;
-    const opts = { audioBitsPerSecond: 48000 };
+    const opts = { audioBitsPerSecond: r.meeting.split ? 64000 : 48000 };
     if (r.meeting.mime) opts.mimeType = r.meeting.mime;
     const recorder = new MediaRecorder(r.out.stream, opts);
     recorder.ondataavailable = (e) => {
@@ -242,6 +249,7 @@
       while (i + 1 < parts.length && (meeting.partStarts[i + 1] || Infinity) <= ms) i++;
       offset = Math.max(0, (ms - (meeting.partStarts[i] || 0)) / 1000);
     }
+    bothEars(meeting.split);
     const mine = playing = { id: meeting.id };
     const b = playButton(meeting.id);
     if (b) b.textContent = 'Pause';
@@ -256,6 +264,23 @@
     };
     player.onended = next;
     next();
+  }
+
+  // A split recording has me on the left and the call on the right. Played
+  // raw that is one voice per ear, so playback folds it to the middle.
+  let playCtx = null, playGain = null;
+  function bothEars(split) {
+    try {
+      if (!playCtx) {
+        playCtx = new AudioContext();
+        playGain = playCtx.createGain();
+        playGain.channelCount = 1; playGain.channelCountMode = 'explicit';
+        playCtx.createMediaElementSource(player).connect(playGain);
+        playGain.connect(playCtx.destination);
+      }
+      playGain.gain.value = split ? 2 : 1;   // folding two channels halves each
+      playCtx.resume();
+    } catch (e) { }
   }
 
   // Recorded files carry no length, and the browser will not jump around in
@@ -310,16 +335,31 @@
   }
 
   // Decode one part straight to what the model wants: one channel at 16 kHz.
-  async function decode(blob) {
+  // Was this stretch (seconds within the part) mostly my microphone?
+  function spokenByMe(sound, start, end) {
+    const a = Math.max(0, Math.floor(start * 16000));
+    const b = Math.min(sound.mine.length, Math.ceil(end * 16000));
+    let mine = 0, others = 0;
+    for (let i = a; i < b; i++) { mine += sound.mine[i] * sound.mine[i]; others += sound.others[i] * sound.others[i]; }
+    return b > a && mine / (b - a) > 1e-6 && mine > others;
+  }
+
+  async function decode(blob, split) {
     const ctx = new AudioContext({ sampleRate: 16000 });
     try {
       const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-      const out = new Float32Array(buf.length);
-      for (let c = 0; c < buf.numberOfChannels; c++) {
-        const ch = buf.getChannelData(c);
-        for (let i = 0; i < ch.length; i++) out[i] += ch[i] / buf.numberOfChannels;
+      const n = buf.numberOfChannels;
+      const mix = new Float32Array(buf.length);
+      if (split && n >= 2) {
+        const mine = buf.getChannelData(0).slice(), others = buf.getChannelData(1).slice();
+        for (let i = 0; i < mix.length; i++) mix[i] = mine[i] + others[i];
+        return { mix, mine, others };
       }
-      return out;
+      for (let c = 0; c < n; c++) {
+        const ch = buf.getChannelData(c);
+        for (let i = 0; i < ch.length; i++) mix[i] += ch[i] / n;
+      }
+      return { mix };
     } finally { ctx.close().catch(() => { }); }
   }
 
@@ -334,12 +374,17 @@
       for (let i = 0; i < parts.length; i++) {
         const label = 'Transcribing part ' + (i + 1) + ' of ' + parts.length + '. Keep this page open.';
         setStatus(label);
-        const samples = await decode(parts[i]);
-        const chunks = await transcribePart(samples, settings, (s) => setStatus(s || label));
+        const sound = await decode(parts[i], meeting.split);
+        const chunks = await transcribePart(sound.mix, settings, (s) => setStatus(s || label));
         const offset = (meeting.partStarts[i] || 0) / 1000;
         for (const c of chunks) {
           const text = (c.text || '').trim();
-          if (text) lines.push({ t: Math.round(offset + ((c.timestamp && c.timestamp[0]) || 0)), text });
+          if (!text) continue;
+          const from = (c.timestamp && c.timestamp[0]) || 0;
+          const to = (c.timestamp && c.timestamp[1]) || from + 5;
+          const line = { t: Math.round(offset + from), text };
+          if (sound.mine && spokenByMe(sound, from, to)) line.who = myName();
+          lines.push(line);
         }
         meeting.transcript = lines.slice();
         await putMeeting(meeting);
@@ -354,11 +399,51 @@
     busy = false; render();
   }
 
-  const transcriptText = (m) => (m.transcript || []).map((l) => '[' + clock(l.t * 1000) + '] ' + l.text).join('\n');
+  const transcriptText = (m) => (m.transcript || []).map((l) => '[' + clock(l.t * 1000) + '] ' + (l.who ? l.who + ': ' : '') + l.text).join('\n');
+
+  // ---------- speaker names ----------
+  // Names are remembered across meetings. A line gets one by hand; in an
+  // online recording, lines from my own microphone get mine automatically.
+  const myName = () => (localStorage.getItem('mr-me') || '').trim() || 'Me';
+  function knownNames() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem('mr-names') || '[]'); } catch (e) { }
+    return [...new Set([myName(), ...saved])];
+  }
+  function rememberName(n) {
+    localStorage.setItem('mr-names', JSON.stringify([...new Set([...knownNames(), n])].filter((x) => x !== myName())));
+  }
+  let menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  document.addEventListener('click', closeMenu);
+  function chooseSpeaker(chip, meeting, line) {
+    const wasOpenHere = menu && menu.previousSibling === chip;
+    closeMenu();
+    if (wasOpenHere) return;
+    const set = async (name) => {
+      closeMenu();
+      if (name) line.who = name; else delete line.who;
+      chip.textContent = line.who || '+';
+      chip.classList.toggle('named', !!line.who);
+      await putMeeting(meeting);
+    };
+    menu = el('span', { className: 'who-menu' });
+    menu.onclick = (e) => e.stopPropagation();   // a line underneath would start playing
+    for (const n of knownNames()) menu.append(el('button', { textContent: n, onclick: () => set(n) }));
+    menu.append(el('button', {
+      textContent: 'New name…', onclick: () => {
+        const n = (prompt('Speaker name') || '').trim();
+        if (n) { rememberName(n); set(n); }
+      },
+    }));
+    if (line.who) menu.append(el('button', { textContent: 'No name', onclick: () => set(null) }));
+    chip.after(menu);
+  }
 
   async function copyForSummary(meeting, button) {
     const text = 'Summarise this meeting transcript. Give me: a short overview, the decisions made, action items with owners, and open questions. '
-      + 'The transcript was machine-made, so expect some wrong words and no speaker names.\n\n'
+      + 'The transcript was machine-made, so expect some wrong words. '
+      + ((meeting.transcript || []).some((l) => l.who) ? 'Only some lines carry a speaker name; do not guess the rest.' : 'It has no speaker names.') + '\n\n'
       + 'Meeting: ' + meeting.title + '\n\n' + transcriptText(meeting);
     try {
       await navigator.clipboard.writeText(text);
@@ -413,14 +498,17 @@
         card.append(el('div', { className: 'row', style: 'margin-top:10px' },
           copyBtn,
           el('button', { textContent: 'Save transcript', onclick: () => download(new Blob([m.title + '\n\n' + transcriptText(m)], { type: 'text/plain' }), safeName(m.title) + '.txt') }),
-          el('span', { className: 'note', textContent: 'Tap a line to hear it.' })));
+          el('span', { className: 'note', textContent: 'Tap a line to hear it. Tap + to name the speaker.' })));
         const box = el('div', { className: 'transcript' });
         for (const l of m.transcript) {
           const line = el('p', { title: 'Play from here', onclick: () => {
             box.querySelectorAll('.now').forEach((n) => n.classList.remove('now'));
             line.classList.add('now');
             play(m, l.t);
-          } }, el('time', { textContent: clock(l.t * 1000) }), l.text);
+          } }, el('time', { textContent: clock(l.t * 1000) }));
+          const chip = el('button', { className: 'who' + (l.who ? ' named' : ''), textContent: l.who || '+', title: 'Who said this?' });
+          chip.onclick = (e) => { e.stopPropagation(); chooseSpeaker(chip, m, l); };
+          line.append(chip, l.text);
           box.append(line);
         }
         card.append(box);
@@ -445,6 +533,8 @@
     const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
     $('btn-online').hidden = !canShare;
     $('online-note').hidden = canShare;
+    $('me').value = localStorage.getItem('mr-me') || '';
+    $('me').onchange = () => localStorage.setItem('mr-me', $('me').value.trim());
     for (const id of ['language', 'model']) {
       const saved = localStorage.getItem('mr-' + id);
       if (saved !== null && [...$(id).options].some((o) => o.value === saved)) $(id).value = saved;

@@ -33,3 +33,8 @@ button.big.stop { background:var(--stop); }
 .transcript p.now { background:#fff3c4; }
 .transcript time { color:var(--muted); font-size:.8rem; margin-right:6px; font-variant-numeric:tabular-nums; }
 .foot { margin-top:32px; }
+.settings input { font:inherit; margin-left:6px; }
+.who { padding:0 7px; margin-right:6px; font-size:.8rem; border-radius:999px; color:var(--muted); }
+.who.named { background:var(--alt); color:#fff; border-color:var(--alt); }
+.who-menu { display:inline-flex; flex-wrap:wrap; gap:4px; margin-right:6px; vertical-align:middle; }
+.who-menu button { padding:2px 8px; font-size:.85rem; }
