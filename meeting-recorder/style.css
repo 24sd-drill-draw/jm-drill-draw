@@ -28,6 +28,8 @@ button.big.stop { background:var(--stop); }
 .card .status { font-size:.9rem; color:var(--muted); margin:10px 0 0; }
 .card .status.error { color:var(--stop); }
 .transcript { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; max-height:50vh; overflow:auto; font-size:.95rem; }
-.transcript p { margin:0 0 8px; }
+.transcript p { margin:0 0 4px; padding:2px 4px; border-radius:6px; cursor:pointer; }
+.transcript p:hover { background:var(--bg); }
+.transcript p.now { background:#fff3c4; }
 .transcript time { color:var(--muted); font-size:.8rem; margin-right:6px; font-variant-numeric:tabular-nums; }
 .foot { margin-top:32px; }

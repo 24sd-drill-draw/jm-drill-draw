@@ -219,26 +219,65 @@
   // ---------- playback ----------
   const player = $('player');
   let playing = null;
-  async function play(meeting, button) {
-    if (playing) {
-      const same = playing.id === meeting.id;
-      player.pause(); playing.button.textContent = 'Play'; playing = null;
-      if (same) return;
-    }
+  const playButton = (id) => document.querySelector('[data-id="' + id + '"] .play');
+  function stopPlaying() {
+    if (!playing) return;
+    player.pause();
+    const b = playButton(playing.id);
+    if (b) b.textContent = 'Play';
+    playing = null;
+  }
+
+  // Play a meeting, from the start or from a moment in it (seconds). The
+  // audio is stored in parts, so a moment is a part plus a position inside it.
+  async function play(meeting, fromSec) {
+    const wasThis = playing && playing.id === meeting.id;
+    stopPlaying();
+    if (wasThis && fromSec === undefined) return;   // the button doubles as pause
     const parts = await partBlobs(meeting);
     if (!parts.length) return;
-    playing = { id: meeting.id, button };
-    button.textContent = 'Pause';
-    let i = 0;
-    const next = () => {
-      if (!playing || playing.id !== meeting.id) return;
-      if (i >= parts.length) { button.textContent = 'Play'; playing = null; return; }
+    let i = 0, offset = 0;
+    if (fromSec) {
+      const ms = fromSec * 1000;
+      while (i + 1 < parts.length && (meeting.partStarts[i + 1] || Infinity) <= ms) i++;
+      offset = Math.max(0, (ms - (meeting.partStarts[i] || 0)) / 1000);
+    }
+    const mine = playing = { id: meeting.id };
+    const b = playButton(meeting.id);
+    if (b) b.textContent = 'Pause';
+    const next = async () => {
+      if (playing !== mine) return;
+      if (i >= parts.length) { stopPlaying(); return; }
       if (player.src) URL.revokeObjectURL(player.src);
       player.src = URL.createObjectURL(parts[i++]);
-      player.play().catch(() => { });
+      const seekTo = offset; offset = 0;
+      if (seekTo > 0) await seek(seekTo);
+      if (playing === mine) player.play().catch(() => { });
     };
     player.onended = next;
     next();
+  }
+
+  // Recorded files carry no length, and the browser will not jump around in
+  // one until it has found the end. Sending it far past the end makes it look.
+  function seek(sec) {
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(giveUp); resolve(); };
+      const giveUp = setTimeout(done, 4000);
+      const go = () => {
+        player.currentTime = Math.min(sec, Math.max(0, player.duration - 0.5));
+        player.addEventListener('seeked', done, { once: true });
+      };
+      player.addEventListener('loadedmetadata', () => {
+        if (isFinite(player.duration)) return go();
+        player.addEventListener('durationchange', function found() {
+          if (!isFinite(player.duration)) return;
+          player.removeEventListener('durationchange', found);
+          go();
+        });
+        player.currentTime = 1e101;
+      }, { once: true });
+    });
   }
 
   // ---------- transcription ----------
@@ -340,7 +379,7 @@
       if (rec && rec.meeting.id === m.id) continue;
       const n = notes[m.id];
       const status = el('p', { className: 'status' + (n && n.isError ? ' error' : ''), textContent: n ? n.text : '' });
-      const playBtn = el('button', { textContent: 'Play', onclick: () => play(m, playBtn) });
+      const playBtn = el('button', { className: 'play', textContent: playing && playing.id === m.id ? 'Pause' : 'Play', onclick: () => play(m) });
       const hasText = m.transcript && m.transcript.length;
       const buttons = el('div', { className: 'row' },
         playBtn,
@@ -373,9 +412,17 @@
         const copyBtn = el('button', { textContent: 'Copy for summary', onclick: () => copyForSummary(m, copyBtn) });
         card.append(el('div', { className: 'row', style: 'margin-top:10px' },
           copyBtn,
-          el('button', { textContent: 'Save transcript', onclick: () => download(new Blob([m.title + '\n\n' + transcriptText(m)], { type: 'text/plain' }), safeName(m.title) + '.txt') })));
+          el('button', { textContent: 'Save transcript', onclick: () => download(new Blob([m.title + '\n\n' + transcriptText(m)], { type: 'text/plain' }), safeName(m.title) + '.txt') }),
+          el('span', { className: 'note', textContent: 'Tap a line to hear it.' })));
         const box = el('div', { className: 'transcript' });
-        for (const l of m.transcript) box.append(el('p', null, el('time', { textContent: clock(l.t * 1000) }), l.text));
+        for (const l of m.transcript) {
+          const line = el('p', { title: 'Play from here', onclick: () => {
+            box.querySelectorAll('.now').forEach((n) => n.classList.remove('now'));
+            line.classList.add('now');
+            play(m, l.t);
+          } }, el('time', { textContent: clock(l.t * 1000) }), l.text);
+          box.append(line);
+        }
         card.append(box);
       }
       list.append(card);
