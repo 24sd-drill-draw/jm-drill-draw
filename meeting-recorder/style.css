@@ -38,3 +38,8 @@ button.big.stop { background:var(--stop); }
 .who.named { background:var(--alt); color:#fff; border-color:var(--alt); }
 .who-menu { display:inline-flex; flex-wrap:wrap; gap:4px; margin-right:6px; vertical-align:middle; }
 .who-menu button { padding:2px 8px; font-size:.85rem; }
+.transcript p { border-left:3px solid transparent; }
+.transcript p.ask { border-left-color:#e0a100; }
+.transcript p .who { display:none; }
+.transcript p.ask .who, .transcript p.now .who, .transcript p .who.named { display:inline-block; }
+.transcript.only-asks p:not(.ask) { display:none; }

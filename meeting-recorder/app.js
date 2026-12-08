@@ -401,6 +401,18 @@
 
   const transcriptText = (m) => (m.transcript || []).map((l) => '[' + clock(l.t * 1000) + '] ' + (l.who ? l.who + ': ' : '') + l.text).join('\n');
 
+  // ---------- requests and to-dos ----------
+  // No AI here, only wording: a line is marked when it reads like a question,
+  // a request or a promise. It misses some and marks some small talk.
+  const ASKS = new RegExp([
+    '\\?', "\\b(can|could|will|would) (you|we)\\b", "\\bdo you want to\\b", "\\bdon['’]?t forget\\b",
+    "\\bmake sure\\b", "\\blet (me|us) know\\b", "\\bfollow up\\b", "\\breach out\\b", "\\bremind",
+    "\\bI['’]?ll\\b", "\\bI will\\b", "\\blet me\\b", "\\b(I|we|you) (need|have) to\\b",
+    "\\bI['’]?m (going to|gonna)\\b", "\\bput (it|that) on the\\b",
+  ].join('|'), 'i');
+  const looksLikeAsk = (text) => ASKS.test(text);
+  const onlyAsks = new Set();   // meetings currently showing just those lines
+
   // ---------- speaker names ----------
   // Names are remembered across meetings. A line gets one by hand; in an
   // online recording, lines from my own microphone get mine automatically.
@@ -498,14 +510,22 @@
         card.append(el('div', { className: 'row', style: 'margin-top:10px' },
           copyBtn,
           el('button', { textContent: 'Save transcript', onclick: () => download(new Blob([m.title + '\n\n' + transcriptText(m)], { type: 'text/plain' }), safeName(m.title) + '.txt') }),
-          el('span', { className: 'note', textContent: 'Tap a line to hear it. Tap + to name the speaker.' })));
-        const box = el('div', { className: 'transcript' });
+          el('button', {
+            textContent: onlyAsks.has(m.id) ? 'Show every line' : 'Only requests and to-dos', onclick: (e) => {
+              const on = box.classList.toggle('only-asks');
+              if (on) onlyAsks.add(m.id); else onlyAsks.delete(m.id);
+              e.target.textContent = on ? 'Show every line' : 'Only requests and to-dos';
+            },
+          }),
+          el('span', { className: 'note', textContent: 'Marked lines look like a question, request or promise. Tap a line to hear it, then + to name who said it.' })));
+        const box = el('div', { className: 'transcript' + (onlyAsks.has(m.id) ? ' only-asks' : '') });
         for (const l of m.transcript) {
           const line = el('p', { title: 'Play from here', onclick: () => {
             box.querySelectorAll('.now').forEach((n) => n.classList.remove('now'));
             line.classList.add('now');
             play(m, l.t);
           } }, el('time', { textContent: clock(l.t * 1000) }));
+          if (looksLikeAsk(l.text)) line.classList.add('ask');
           const chip = el('button', { className: 'who' + (l.who ? ' named' : ''), textContent: l.who || '+', title: 'Who said this?' });
           chip.onclick = (e) => { e.stopPropagation(); chooseSpeaker(chip, m, l); };
           line.append(chip, l.text);
