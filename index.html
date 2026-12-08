@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Drill Draw</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='18' fill='%230A1622'/><ellipse cx='50' cy='54' rx='34' ry='22' fill='none' stroke='%23EAF6FB' stroke-width='5'/><line x1='16' y1='54' x2='84' y2='54' stroke='%23E8313A' stroke-width='4'/><line x1='50' y1='32' x2='50' y2='76' stroke='%233A9BDC' stroke-width='3'/><circle cx='50' cy='54' r='8' fill='none' stroke='%233A9BDC' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="style.css?v=prcal-202611191500">
+<link rel="stylesheet" href="style.css?v=rink-202612081600">
 
 
 <div class="app">
@@ -124,6 +124,16 @@
          for this date, pick which one the sheet prints. -->
     <label id="shSessionWrap" style="display:none">Session
       <select id="shSession" class="shlogo"></select>
+    </label>
+    <!-- Which sheet at KCI. Three sheets, and a sheet in hand that does not say
+         which one sends people to the wrong door. -->
+    <label>Rink
+      <select id="shRink" class="shlogo" title="Which sheet at Kraken Community Iceplex this practice is on. Prints on the sheet.">
+        <option value="">—</option>
+        <option value="Starbucks (Rink 1)">Starbucks (Rink 1)</option>
+        <option value="Smartsheet (Rink 2)">Smartsheet (Rink 2)</option>
+        <option value="VMFH (Rink 3)">VMFH (Rink 3)</option>
+      </select>
     </label>
     <!-- What the drills add up to, against the ice you have booked. -->
     <span class="sh-note" id="minsTotal"></span>

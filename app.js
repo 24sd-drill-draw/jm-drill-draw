@@ -3716,6 +3716,7 @@ function sheetHead(){
   // history, which is the thing standing between Josh and a lost board. A
   // crest he uploaded by hand still travels, because nothing else holds it.
   return {team:v('shTeam'), coach:v('shCoach'), date:v('shDate'), time:v('shTime'),
+    rink:v('shRink'),
     logoF:sheetLogoF, logoB:sheetLogoB,
     upF: SHEET_UP.atF ? null : (SHEET_UP.f||null),
     upB: SHEET_UP.atB ? null : (SHEET_UP.b||null),
@@ -3725,6 +3726,7 @@ function applySheetHead(h){
   if(!h) return;
   const set=(i,val)=>{ const el=document.getElementById(i); if(el&&val!=null) el.value=val; };
   set('shTeam',h.team); set('shCoach',h.coach); set('shDate',h.date); set('shTime',h.time);
+  set('shRink',h.rink);
   // A crest that came from the drills folder outranks the one saved inside a
   // board. Restoring yesterday's practice used to drag yesterday's crest back
   // with it and quietly undo the lockup sitting in the folder.
@@ -4366,7 +4368,17 @@ function practiceSheet(){
     const right = pno===1
       ? '<div class="fields">'+fld('TEAM',h.team)+fld('COACH',h.coach)+
           fld('DATE',sheetDate(h.date))+
-          fld('TIME',h.time+(planTotal?('   ('+planTotal+' min planned'+(gapPrint?', incl '+gapPrint+' between drills':'')+')'):''))+
+          // The length of the ice, in brackets, always - a sheet that says
+          // 1630-1730 makes you do the subtraction. The planned total only
+          // joins it once the drills carry minutes.
+          fld('TIME',h.time+(function(){
+            const len=iceMinutes(h.time);
+            const bits=[];
+            if(len) bits.push(len+' min');
+            if(planTotal) bits.push(planTotal+' min planned'+(gapPrint?', incl '+gapPrint+' between drills':''));
+            return bits.length?('   ('+bits.join('  ·  ')+')'):'';
+          })())+
+          (h.rink?fld('RINK',h.rink):'')+
           (ice?'<div class="f ice"><b>ON ICE:</b><span>Session '+ice.n+' of the season &nbsp;·&nbsp; '+
             fmtH(ice.hours)+' hours to date</span></div>':'')+'</div>'
       : ('<div class="rightcol">'+lineupHTML()+benchHTML()+
@@ -5119,6 +5131,8 @@ function shDateValue(){ const el=document.getElementById('shDate'); return el?el
 ['shTeam','shCoach','shDate','shTime'].forEach(i=>{
   const el=document.getElementById(i); if(el) el.addEventListener('input', autosave);
 });
+// A <select> fires change, not input, so the rink would not have been kept.
+on('shRink','change', autosave);
 
 // =========================================================
 //  BOOT
