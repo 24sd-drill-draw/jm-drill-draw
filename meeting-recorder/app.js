@@ -363,29 +363,104 @@
     } finally { ctx.close().catch(() => { }); }
   }
 
-  async function transcribe(meeting) {
+  // ---------- how much of the recording the transcript really covers ----------
+  const GAP_S = Number(params.get('gap')) || 90;   // this long with no text is worth telling the user about
+  const partRange = (m, i) => [(m.partStarts[i] || 0) / 1000, (i + 1 < m.partStarts.length ? m.partStarts[i + 1] : m.durationMs) / 1000];
+
+  // Stretches with no text at all. "checked" means every part under the
+  // stretch did finish transcribing, so it is silence and not a failure.
+  function gaps(m) {
+    const out = [];
+    const marks = [0, ...(m.transcript || []).map((l) => l.t), m.durationMs / 1000];
+    for (let k = 1; k < marks.length; k++) {
+      const from = marks[k - 1], to = marks[k];
+      if (to - from < GAP_S) continue;
+      let checked = true;
+      for (let i = 0; i < m.partStarts.length; i++) {
+        const [a, b] = partRange(m, i);
+        if (Math.min(b, to) - Math.max(a, from) > GAP_S / 3 && !(m.done && m.done[i])) checked = false;
+      }
+      out.push({ from, to, checked });
+    }
+    return out;
+  }
+  const partNeedsWork = (m, i) => {
+    const [a, b] = partRange(m, i);
+    return !(m.done && m.done[i]) && gaps(m).some((g) => Math.min(b, g.to) - Math.max(a, g.from) > GAP_S / 3);
+  };
+
+  // The speech model sometimes gets stuck and repeats itself where the sound
+  // was hard to follow. Those lines are not what was said.
+  function unclearLines(m) {
+    const lines = m.transcript || [], bad = new Set();
+    for (let i = 0; i < lines.length;) {
+      let j = i;
+      while (j + 1 < lines.length && lines[j + 1].text === lines[i].text) j++;
+      if (j - i >= 3) for (let k = i; k <= j; k++) bad.add(k);
+      i = j + 1;
+    }
+    lines.forEach((l, i) => {
+      const words = l.text.toLowerCase().split(/\s+/);
+      if (words.length < 12) return;
+      const count = {};
+      let top = 0;
+      for (const w of words) top = Math.max(top, count[w] = (count[w] || 0) + 1);
+      if (top / words.length >= 0.5) bad.add(i);
+    });
+    return bad;
+  }
+  // The first line of each unclear stretch.
+  function unclearStarts(m) {
+    const bad = unclearLines(m);
+    return [...bad].sort((x, y) => x - y).filter((i) => !bad.has(i - 1)).map((i) => m.transcript[i].t);
+  }
+
+  function coverageText(m) {
+    const lines = m.transcript || [];
+    if (!lines.length) return '';
+    const out = ['Transcript covers ' + clock(lines[0].t * 1000) + ' to ' + clock(lines[lines.length - 1].t * 1000) + ' of a ' + clock(m.durationMs) + ' recording.'];
+    for (const g of gaps(m)) out.push((g.checked ? 'No speech found: ' : 'NOT TRANSCRIBED: ') + clock(g.from * 1000) + ' to ' + clock(g.to * 1000) + '.');
+    const u = unclearStarts(m);
+    if (u.length) out.push('The speech model could not make out the sound at: ' + u.map((t) => clock(t * 1000)).join(', ') + '. Text there is not what was said.');
+    return out.join('\n');
+  }
+
+  // Transcribe every part, or only the parts that have a hole in them.
+  async function transcribe(meeting, onlyMissing) {
     if (busy) return;
     const setStatus = (s) => note(meeting.id, s);
+    const old = meeting.transcript || [];
+    const parts = await partBlobs(meeting);
+    const todo = parts.map((_, i) => !onlyMissing || partNeedsWork(meeting, i));
     busy = true; await render();
     const settings = { model: $('model').value, language: $('language').value };
     try {
-      const parts = await partBlobs(meeting);
-      const lines = [];
+      let lines = onlyMissing ? old.slice() : [];
+      if (!onlyMissing) meeting.done = [];
+      meeting.done = meeting.done || [];
+      const total = todo.filter(Boolean).length;
+      let n = 0;
       for (let i = 0; i < parts.length; i++) {
-        const label = 'Transcribing part ' + (i + 1) + ' of ' + parts.length + '. Keep this page open.';
+        if (!todo[i]) continue;
+        const label = 'Transcribing part ' + (++n) + ' of ' + total + '. Keep this page open.';
         setStatus(label);
         const sound = await decode(parts[i], meeting.split);
         const chunks = await transcribePart(sound.mix, settings, (s) => setStatus(s || label));
-        const offset = (meeting.partStarts[i] || 0) / 1000;
+        const [a, b] = partRange(meeting, i);
+        const fresh = [];
         for (const c of chunks) {
           const text = (c.text || '').trim();
           if (!text) continue;
           const from = (c.timestamp && c.timestamp[0]) || 0;
           const to = (c.timestamp && c.timestamp[1]) || from + 5;
-          const line = { t: Math.round(offset + from), text };
-          if (sound.mine && spokenByMe(sound, from, to)) line.who = myName();
-          lines.push(line);
+          const line = { t: Math.max(Math.floor(a), Math.min(Math.floor(a + from), Math.ceil(b) - 1)), text };
+          const before = old.find((l) => l.t === line.t && l.text === text);
+          if (before && before.who) line.who = before.who;            // keep a name given by hand
+          else if (sound.mine && spokenByMe(sound, from, to)) line.who = myName();
+          fresh.push(line);
         }
+        lines = lines.filter((l) => l.t < Math.floor(a) || l.t >= Math.ceil(b)).concat(fresh).sort((x, y) => x.t - y.t);
+        meeting.done[i] = true;
         meeting.transcript = lines.slice();
         await putMeeting(meeting);
       }
@@ -394,18 +469,25 @@
       delete notes[meeting.id];
     } catch (err) {
       if (worker) { worker.terminate(); worker = null; }
-      note(meeting.id, 'Transcription failed: ' + err.message, true);
+      note(meeting.id, 'Transcription stopped before the end: ' + err.message, true);
     }
     busy = false; render();
   }
 
-  const transcriptText = (m) => (m.transcript || []).map((l) => '[' + clock(l.t * 1000) + '] ' + (l.who ? l.who + ': ' : '') + l.text).join('\n');
+  function transcriptText(m) {
+    const bad = unclearLines(m);
+    const body = (m.transcript || []).map((l, i) => {
+      if (bad.has(i)) return bad.has(i - 1) ? null : '[' + clock(l.t * 1000) + '] (unclear: the speech model could not make this out)';
+      return '[' + clock(l.t * 1000) + '] ' + (l.who ? l.who + ': ' : '') + l.text;
+    }).filter(Boolean).join('\n');
+    return coverageText(m) + '\n\n' + body;
+  }
 
   // ---------- requests and to-dos ----------
-  // No AI here, only wording: a line is marked when it reads like a question,
-  // a request or a promise. It misses some and marks some small talk.
+  // No AI here, only wording: a line is marked when it reads like a request
+  // or a promise. A plain question is not marked. It misses some and marks some small talk.
   const ASKS = new RegExp([
-    '\\?', "\\b(can|could|will|would) (you|we)\\b", "\\bdo you want to\\b", "\\bdon['’]?t forget\\b",
+    "\\b(can|could|will|would) (you|we)\\b", "\\bdo you want to\\b", "\\bdon['’]?t forget\\b",
     "\\bmake sure\\b", "\\blet (me|us) know\\b", "\\bfollow up\\b", "\\breach out\\b", "\\bremind",
     "\\bI['’]?ll\\b", "\\bI will\\b", "\\blet me\\b", "\\b(I|we|you) (need|have) to\\b",
     "\\bI['’]?m (going to|gonna)\\b", "\\bput (it|that) on the\\b",
@@ -480,7 +562,7 @@
       const hasText = m.transcript && m.transcript.length;
       const buttons = el('div', { className: 'row' },
         playBtn,
-        el('button', { textContent: hasText ? 'Transcribe again' : 'Transcribe', disabled: busy, onclick: () => transcribe(m) }),
+        el('button', { textContent: hasText ? 'Transcribe again' : 'Transcribe', disabled: busy, onclick: () => { if (!hasText || confirm('Start over? This replaces the whole transcript and removes names you added.')) transcribe(m); } }),
         el('button', {
           textContent: 'Save audio', onclick: async () => {
             const parts = await partBlobs(m);
@@ -517,7 +599,23 @@
               e.target.textContent = on ? 'Show every line' : 'Only requests and to-dos';
             },
           }),
-          el('span', { className: 'note', textContent: 'Marked lines look like a question, request or promise. Tap a line to hear it, then + to name who said it.' })));
+          el('span', { className: 'note', textContent: 'Marked lines look like a request or a promise. Tap a line to hear it, then + to name who said it.' })));
+        // Say plainly how much of the recording the text covers.
+        const lines = m.transcript, holes = gaps(m), missing = holes.filter((g) => !g.checked);
+        const cover = el('div', { className: 'cover' },
+          el('p', { textContent: 'Transcript covers ' + clock(lines[0].t * 1000) + ' to ' + clock(lines[lines.length - 1].t * 1000) + ' of ' + clock(m.durationMs) + '.' }));
+        for (const g of holes) {
+          cover.append(el('p', { className: g.checked ? '' : 'error', textContent: (g.checked ? 'No speech found: ' : 'Not transcribed: ') + clock(g.from * 1000) + ' to ' + clock(g.to * 1000) + '.' }));
+        }
+        if (missing.length) cover.append(el('button', { textContent: 'Transcribe the missing parts', disabled: busy, onclick: () => transcribe(m, true) }));
+        const unclear = unclearStarts(m);
+        if (unclear.length) {
+          const p = el('p', { textContent: 'Could not make out the sound here, so listen instead: ' });
+          for (const t of unclear) p.append(el('button', { className: 'jump', textContent: clock(t * 1000), onclick: () => play(m, t) }));
+          cover.append(p);
+        }
+        card.append(cover);
+        const badLines = unclearLines(m);
         const box = el('div', { className: 'transcript' + (onlyAsks.has(m.id) ? ' only-asks' : '') });
         for (const l of m.transcript) {
           const line = el('p', { title: 'Play from here', onclick: () => {
@@ -525,7 +623,8 @@
             line.classList.add('now');
             play(m, l.t);
           } }, el('time', { textContent: clock(l.t * 1000) }));
-          if (looksLikeAsk(l.text)) line.classList.add('ask');
+          if (badLines.has(box.children.length)) line.classList.add('unclear');
+          else if (looksLikeAsk(l.text)) line.classList.add('ask');
           const chip = el('button', { className: 'who' + (l.who ? ' named' : ''), textContent: l.who || '+', title: 'Who said this?' });
           chip.onclick = (e) => { e.stopPropagation(); chooseSpeaker(chip, m, l); };
           line.append(chip, l.text);

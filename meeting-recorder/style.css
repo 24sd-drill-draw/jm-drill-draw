@@ -43,3 +43,8 @@ button.big.stop { background:var(--stop); }
 .transcript p .who { display:none; }
 .transcript p.ask .who, .transcript p.now .who, .transcript p .who.named { display:inline-block; }
 .transcript.only-asks p:not(.ask) { display:none; }
+.cover { font-size:.9rem; color:var(--muted); margin-top:10px; }
+.cover p { margin:0 0 4px; }
+.cover p.error { color:var(--stop); font-weight:600; }
+.cover .jump { padding:0 8px; margin:0 4px 4px 0; font-size:.85rem; }
+.transcript p.unclear { color:var(--muted); font-style:italic; border-left-color:var(--stop); }
