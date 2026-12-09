@@ -3725,8 +3725,14 @@ function sheetHead(){
 function applySheetHead(h){
   if(!h) return;
   const set=(i,val)=>{ const el=document.getElementById(i); if(el&&val!=null) el.value=val; };
-  set('shTeam',h.team); set('shCoach',h.coach); set('shDate',h.date); set('shTime',h.time);
+  // Team and coach only overwrite when the file actually carries them. A
+  // practice saved before these were filled in holds "", and setting that
+  // emptied the boxes every time an old practice was opened.
+  if(h.team)  set('shTeam', h.team);
+  if(h.coach) set('shCoach', h.coach);
+  set('shDate',h.date); set('shTime',h.time);
   set('shRink',h.rink);
+  rememberWho();
   // A crest that came from the drills folder outranks the one saved inside a
   // board. Restoring yesterday's practice used to drag yesterday's crest back
   // with it and quietly undo the lockup sitting in the folder.
@@ -5131,6 +5137,36 @@ function shDateValue(){ const el=document.getElementById('shDate'); return el?el
 ['shTeam','shCoach','shDate','shTime'].forEach(i=>{
   const el=document.getElementById(i); if(el) el.addEventListener('input', autosave);
 });
+/* TEAM and COACH are set once and then true all season, but they lived only as
+   placeholder text: grey, not a value. Tabbing through left them empty and the
+   sheet printed with no team and no coach on it. So:
+     - whatever is typed is remembered in this browser, and a blank box is
+       filled from that on the way in;
+     - tabbing out of a box still empty takes the placeholder, which is what the
+       grey text looked like it was promising. */
+const WHO_KEY='jmdd.sheetwho.v1';
+function rememberWho(){
+  const t=document.getElementById('shTeam'), c=document.getElementById('shCoach');
+  if(!t&&!c) return;
+  try{ localStorage.setItem(WHO_KEY, JSON.stringify({team:t?t.value:'', coach:c?c.value:''})); }catch(e){}
+}
+function fillWho(){
+  let saved={};
+  try{ saved=JSON.parse(localStorage.getItem(WHO_KEY)||'{}')||{}; }catch(e){}
+  [['shTeam','team'],['shCoach','coach']].forEach(([id,k])=>{
+    const el=document.getElementById(id); if(!el || el.value.trim()) return;
+    el.value = saved[k] || el.placeholder || '';
+  });
+}
+['shTeam','shCoach'].forEach(id=>{
+  const el=document.getElementById(id); if(!el) return;
+  el.addEventListener('input', rememberWho);
+  el.addEventListener('blur', function(){
+    if(!this.value.trim() && this.placeholder) this.value=this.placeholder;
+    rememberWho(); autosave();
+  });
+});
+fillWho();
 // A <select> fires change, not input, so the rink would not have been kept.
 on('shRink','change', autosave);
 
