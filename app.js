@@ -4396,7 +4396,7 @@ function practiceSheet(){
             (found.locked?'FINAL — LOCKED':'NOT LOCKED — lines may change')+'</div>':'')+
         '</div>');
     return '<div class="hdr">'+
-      (crest?'<img class="crest" src="'+crest+'">':'<div class="crest"></div>')+
+      '<div class="crestbox">'+(crest?'<img class="crest" src="'+crest+'">':'')+'</div>'+
       right+
     '</div>';
   };
@@ -4440,11 +4440,24 @@ function practiceSheet(){
     '.page{position:relative;width:100%;page-break-after:always}'+
     '.page:last-child{page-break-after:auto}'+
     // header: crest left, the fields box right, nothing underlining the page
-    '.hdr{display:flex;align-items:flex-start;gap:16px;margin-bottom:7px}'+
-    // room for a wide lockup, not just a square crest
-    '.crest{height:72px;width:auto;max-width:310px;flex:0 0 auto;object-fit:contain;object-position:left center}'+
-    '.backmark{flex:1;display:flex;align-items:center;justify-content:center;min-width:0}'+
-    '.crest.big{height:96px;width:auto;max-width:200px;flex:0 0 auto;object-position:center}'+
+    // STRETCH, not flex-start. The crest used to be pinned at 72px tall while
+    // the fields block beside it kept gaining rows - ON ICE, then RINK - so the
+    // mark sat in the top corner of a box that had grown under it. The crest
+    // box now takes the height of the fields block, whatever that is this week,
+    // and the picture fills it as far as its own shape allows.
+    '.hdr{display:flex;align-items:stretch;gap:16px;margin-bottom:7px}'+
+    '.crestbox{flex:1 1 0;min-width:0;display:flex;align-items:center;'+
+      'justify-content:flex-start;overflow:hidden}'+
+    // contain, so a wide lockup fills the width and a square crest fills the
+    // height - neither is ever stretched out of shape.
+    '.crest{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;'+
+      'object-position:left center}'+
+    '.backmark{flex:1 1 0;display:flex;align-items:center;justify-content:center;'+
+      'min-width:0;overflow:hidden}'+
+    // Page 2 has no fields block to set the row height, so the mark would set
+    // it itself and a square crest came out 208px tall, pushing the lineup
+    // down the page. Capped at the height the lineup block actually is.
+    '.crest.big{max-width:100%;max-height:150px;width:auto;height:auto;object-position:center}'+
     // the fields are a bordered block on his sheet, one ruled cell per line
     '.fields{margin-left:auto;width:54%;font-size:11.5px;border:1px solid #111;border-bottom:0}'+
     '.f{display:flex;align-items:center;gap:6px;border-bottom:1px solid #111;'+
