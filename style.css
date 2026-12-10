@@ -273,6 +273,17 @@
      rather than fill in. */
   .mins-lbl input#drillName{width:230px;font-weight:600;max-width:40vw}
   @media (max-width:760px){ .mins-lbl input#drillName{width:130px} }
+  /* The "this is not that drill any more" nudge. Gold, beside the name, and
+     it takes no room at all until there is something to say. */
+  .drill-variant{display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-top:3px;
+    font-size:11px;color:var(--gold);white-space:nowrap}
+  .drill-variant[hidden]{display:none}
+  .drill-variant .vbtn{background:transparent;border:1px solid var(--gold);border-radius:6px;
+    color:var(--gold);font:600 11px/1 inherit;padding:4px 8px;cursor:pointer}
+  .drill-variant .vbtn:hover{background:rgba(214,163,42,.16)}
+  .drill-variant .vx{background:none;border:0;color:var(--muted);font-size:14px;
+    line-height:1;padding:0 2px;cursor:pointer}
+  .drill-variant .vx:hover{color:#ff8a9a}
   .sheet-head .sh-note.over{color:#ff9aa8;font-weight:700}
   .sheet-head .sh-note.fits{color:#7ee0a6;font-weight:700}
 

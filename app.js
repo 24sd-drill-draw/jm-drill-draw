@@ -243,6 +243,7 @@ function fillDrillFields(s){
   set('drillMins', s.mins||'');
   set('drillRest', (s.rest===0||s.rest)?s.rest:'');
   if(typeof growAllNotes==='function') growAllNotes();   // the next drill's notes are a different length
+  if(typeof variantCheck==='function') variantCheck();
 }
 function loadScene(idx){
   syncScene();
@@ -3663,7 +3664,44 @@ function updateMinsTotal(){
 // wired up - which is how a drill-board feature breaks the clip page.
 // Typed text and numbers never touch pushUndo, so they mark the drill here.
 function touchScene(){ const sc=scenes[currentScene];
-  if(sc && !sc.dirty){ sc.dirty=true; updateSceneTabs(); } }
+  if(sc && !sc.dirty){ sc.dirty=true; updateSceneTabs(); }
+  variantCheck(); }
+
+/* A drill taken out of the library and then DRAWN ON is a new drill, not the
+   old one. Give it the same name and the library has to keep both - same name,
+   different ice - and the clean one-card-per-drill list starts growing pairs
+   again. So say it at the moment it happens, and offer the rename.
+
+   A nudge, never a block: the name is not touched unless the button is
+   pressed, and the × puts it away. */
+function variantName(base){
+  const taken=new Set(scenes.map(s=>String(s.name||'').trim().toLowerCase()));
+  for(let n=2;n<40;n++){
+    const t=base+' v'+n;
+    if(!taken.has(t.toLowerCase())) return t;
+  }
+  return base+' v2';
+}
+function variantCheck(){
+  const host=document.getElementById('drillVariant'); if(!host) return;
+  const sc=scenes[currentScene];
+  const changed = sc && sc.from && !sc.renamedFrom &&
+    String(sc.name||'').trim().toLowerCase()===String(sc.from.name||'').trim().toLowerCase() &&
+    drillSig(sc)!==sc.from.sig;
+  if(!changed){ host.hidden=true; host.innerHTML=''; return; }
+  const want=variantName(String(sc.from.name||'Drill').trim());
+  host.hidden=false;
+  host.innerHTML='<span>changed from the saved drill</span>'+
+    '<button type="button" class="vbtn" title="Rename this tab so the library keeps it as its own drill instead of a second card under the old name">Name it “'+escapeHtml(want)+'”</button>'+
+    '<button type="button" class="vx" title="Leave the name alone">×</button>';
+  host.querySelector('.vbtn').onclick=()=>{
+    sc.name=want; sc.renamedFrom=sc.from.name; sc.dirty=true;
+    const nm=document.getElementById('drillName'); if(nm) nm.value=want;
+    updateSceneTabs(); autosave(); variantCheck();
+    toast('Renamed to “'+want+'” — it will stand on its own in the library');
+  };
+  host.querySelector('.vx').onclick=()=>{ sc.renamedFrom='(kept)'; variantCheck(); };
+}
 function on(id, ev, fn){ const el=document.getElementById(id); if(el) el.addEventListener(ev, fn); return el; }
 on('drillMins','input',function(){ scenes[currentScene].mins=this.value; touchScene(); updateMinsTotal(); autosave(); });
 on('drillRest','input',function(){ scenes[currentScene].rest=this.value===''?'':Math.max(0,parseInt(this.value,10)||0); touchScene(); updateMinsTotal(); autosave(); });
@@ -3682,7 +3720,10 @@ on('drillNotes','input',function(){ scenes[currentScene].notes=this.value; touch
 // the sheet is the one you can see.
 on('drillName','input',function(){
   const v=this.value.trim(); if(!v) return;          // handled on blur, below
-  scenes[currentScene].name=v; touchScene(); updateSceneTabs(); autosave();
+  const sc=scenes[currentScene];
+  // Naming it himself answers the nudge as well as the button does.
+  if(sc.from && v.toLowerCase()!==String(sc.from.name||'').toLowerCase()) sc.renamedFrom=sc.from.name;
+  sc.name=v; touchScene(); updateSceneTabs(); autosave();
 });
 on('drillName','change',function(){
   if(!this.value.trim()) this.value=scenes[currentScene].name||'';
@@ -4855,7 +4896,13 @@ function showLibrary(dir, items){
     grid.querySelectorAll('.libcard').forEach(b=>{
       b.onclick=()=>{
         const it=items[+b.dataset.f], di=+b.dataset.d;
-        appendData({scenes:[it.drills[di]]}, it.file);   // one drill, not the file
+        const src=it.drills[di];
+        appendData({scenes:[src]}, it.file);   // one drill, not the file
+        // Remember the drill it came out of the bank as. Draw on it and the
+        // board can then say so, instead of quietly becoming a second card
+        // under the same name next time the library is opened.
+        const sc=scenes[currentScene];
+        if(sc) sc.from={name:(src.name||''), sig:drillSig(src)};
         close();
       };
     });
