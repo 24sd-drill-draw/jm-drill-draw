@@ -4672,14 +4672,25 @@ function drillThumb(scene){
   finally{ pieces=savedP; paths=savedT; rinkConfig=savedCfg; render(); }
   return url;
 }
+// calendar.json, roster.json and the line-up exports share this folder. They
+// are JSON, so the old fallback turned each one into an empty "drill" and the
+// library listed cards called calendar and kraken-18u-lineups.
+function isDrillData(o){
+  if(!o || typeof o!=='object') return false;
+  if(Array.isArray(o.scenes) && o.scenes.length) return true;
+  return (Array.isArray(o.pieces) && o.pieces.length) ||
+         (Array.isArray(o.paths)  && o.paths.length);
+}
 async function readDrillFolder(dir){
   const out=[];
   for await (const [name,h] of dir.entries()){
     if(h.kind!=='file' || !/\.json$/i.test(name)) continue;
+    if(looksLikeCalendar(name) || looksLikeRoster(name) || looksLikeLines(name)) continue;
     try{
       const f=await h.getFile();
       const txt=await f.text();
       const o=JSON.parse(txt);
+      if(!isDrillData(o)) continue;
       const scenes0=(o && o.scenes && o.scenes.length) ? o.scenes
         : [{name:name.replace(/\.json$/i,''), rinkType:o.rinkConfig||'full', pieces:o.pieces||[], paths:o.paths||[]}];
       out.push({file:name, data:o, drills:scenes0, saved:f.lastModified||0});
@@ -4718,6 +4729,20 @@ async function openLibrary(){
   if(!items.length){ toast('No drill files in '+dir.name); return; }
   showLibrary(dir, items);
 }
+/* What is actually ON the ice, as a short string. Two cards collapse into one
+   only when their names AND this agree, so a drill that was merely given the
+   same placeholder name as another is never folded away.
+
+   Positions are rounded to the foot: reopening a practice and saving it again
+   can shift a piece by a hair of floating point, and that must not read as a
+   different drill. */
+function drillSig(d){
+  const r=n=>Math.round(Number(n)||0);
+  const ps=(d.pieces||[]).map(p=>(p.type||p.kind||'')+r(p.x)+','+r(p.y)).sort().join(';');
+  const pa=(d.paths||[]).map(p=>(p.type||p.kind||'')+((p.pts||p.points||[]).length)).sort().join(';');
+  return (d.pieces||[]).length+'/'+(d.paths||[]).length+'/'+ps.length+'/'+pa.length+'/'+
+    ps.slice(0,220)+'/'+pa.slice(0,80);
+}
 const LIBSIZE_KEY='jmdd.libsize.v1';
 const LIBSORT_KEY='jmdd.libsort.v1';
 // What a surface is called when it is a heading rather than a dropdown value.
@@ -4736,12 +4761,47 @@ function showLibrary(dir, items){
       const nm=d.name||it.file.replace(/\.json$/i,'');
       cards.push({ fi, di, url:drillThumb(d),
         name:nm,
-        label:(it.drills.length>1 ? nm+' · ' : '')+it.file.replace(/\.json$/i,''),
+        label:nm,                       // the DRILL's name. The practice it was
+                                        // saved in is not part of what it is.
+        sig:drillSig(d),
         file:it.file,
         saved:it.saved||0,
+        used:1, where:[it.file.replace(/\.json$/i,'')],
         surface:d.rinkType||'full' });
     });
   });
+
+  /* ONE CARD PER DRILL. A drill run again on another day is saved inside that
+     day's practice too, so the library was showing the same thing five and six
+     times over - 189 cards for a folder that holds nowhere near 189 drills.
+
+     Grouped on name AND what is actually on the ice, never name alone: the
+     placeholder names repeat across practices ("Drill 7", "Drill 8") on drills
+     that have nothing to do with each other, and collapsing those would hide
+     real work. Same name, same ice = one card, the newest copy, counted. Same
+     name, different ice = both kept, and the practice each came from is added
+     to tell them apart. */
+  const groups=new Map();
+  cards.forEach(c=>{
+    const k=c.name.trim().toLowerCase()+'|'+c.surface+'|'+c.sig;
+    const prev=groups.get(k);
+    if(!prev){ groups.set(k,c); return; }
+    prev.used++;
+    if(prev.where.length<12) prev.where.push(c.where[0]);
+    if(c.saved>prev.saved){                   // keep the newest copy's picture
+      prev.fi=c.fi; prev.di=c.di; prev.url=c.url; prev.saved=c.saved; prev.file=c.file;
+    }
+  });
+  const unique=[...groups.values()];
+  // Only where one NAME still covers more than one card does the practice go
+  // back on the label - there it is the only thing telling them apart.
+  const byName=new Map();
+  unique.forEach(c=>byName.set(c.name.trim().toLowerCase(),(byName.get(c.name.trim().toLowerCase())||0)+1));
+  unique.forEach(c=>{
+    if(byName.get(c.name.trim().toLowerCase())>1) c.label=c.name+' · '+c.where[0];
+  });
+  const hidden=cards.length-unique.length;
+  cards.length=0; Array.prototype.push.apply(cards, unique);
 
   const sizes={S:230, M:340, L:480};
   let size=localStorage.getItem(LIBSIZE_KEY); if(!sizes[size]) size='L';
@@ -4781,13 +4841,16 @@ function showLibrary(dir, items){
     else if(sort==='surface') list.sort((a,b)=>
       String(SURFACE_NAME[a.surface]||a.surface).localeCompare(SURFACE_NAME[b.surface]||b.surface) || byName(a,b));
     count.textContent=list.length+' of '+cards.length+' drill'+(cards.length===1?'':'s')+
-      (q?' matching “'+find.trim()+'”':'')+' — click one to add it as a new tab';
+      (q?' matching “'+find.trim()+'”':'')+
+      (hidden?' · '+hidden+' repeat'+(hidden===1?'':'s')+' folded in':'')+
+      ' — click one to add it as a new tab';
     grid.innerHTML = list.length ? list.map(c=>
       '<button class="libcard" data-f="'+c.fi+'" data-d="'+c.di+'">'+
       (c.url?'<img src="'+c.url+'">':'<div class="libnone">no picture</div>')+
       '<span>'+escapeHtml(c.label)+
         '<i class="libmeta">'+escapeHtml(SURFACE_NAME[c.surface]||c.surface)+
-        (c.saved?' · '+when(c.saved):'')+'</i></span></button>').join('')
+        (c.saved?' · '+when(c.saved):'')+
+        (c.used>1?' · used '+c.used+'×':'')+'</i></span></button>').join('')
       : '<p class="libempty">Nothing matches “'+escapeHtml(find.trim())+'”.</p>';
     grid.querySelectorAll('.libcard').forEach(b=>{
       b.onclick=()=>{
