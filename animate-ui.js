@@ -982,7 +982,7 @@
   // lines to lose one. The "Delete point" button still clears a whole point.
   document.addEventListener('keydown', function (e) {
     // Esc puts the emoji away, the same key that cancels everything else here.
-    if (e.key === 'Escape' && armedEmoji && !typing(e)) { armEmoji(null); return; }
+    if (e.key === 'Escape' && armed && !typing(e)) { armEmoji(null); return; }
     if (e.key !== 'Delete' && e.key !== 'Backspace') return;
     if (typing(e) || rinkConfig !== 'video' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (selSet.length === 1) return;              // one mark clicked: the engine deletes it
@@ -1137,53 +1137,89 @@
   // drag, the corner handle, Delete, undo and the autosave all already work
   // on them — nothing in the drawing engine had to learn about emoji.
   // ---------------------------------------------------------
-  var EMOJI = ['✅', '❌', '⚠️', '\u{1F440}', '\u{1F525}', '\u{1F4AA}',
-               '\u{1F9E0}', '⭐', '\u{1F3AF}', '❗', '❓', '\u{1F6D1}',
-               '\u{1F44D}', '\u{1F44E}', '⏱️', '\u{1F504}', '⬆️',
-               '⬇️', '\u{1F945}', '\u{1F3D2}'];
-  var armedEmoji = null;
+  var EMOJI_GROUPS = [
+    { t: 'Calls', e: ['✅', '❌', '⚠️', '\u{1F440}', '\u{1F3AF}', '\u{1F6D1}',
+                      '❗', '❓', '⭐', '\u{1F525}', '\u{1F4AA}', '\u{1F9E0}',
+                      '\u{1F44D}', '\u{1F44E}', '⏱️', '\u{1F504}', '⬆️',
+                      '⬇️', '\u{1F945}', '\u{1F3D2}'] },
+    { t: 'Faces', e: ['\u{1F62D}', '\u{1F622}', '\u{1F602}', '\u{1F621}', '\u{1F92C}', '\u{1F92F}',
+                      '\u{1F633}', '\u{1F926}', '\u{1F937}', '\u{1F644}', '\u{1F624}', '\u{1F62E}',
+                      '\u{1F976}', '\u{1F480}', '\u{1FAE1}', '\u{1F60E}'] }
+  ];
+  // The crest goes on as a picture, not a glyph. _src is the file's path, not
+  // a data URL: the autosave lives in localStorage and a PNG baked into every
+  // save would fill it. The path rehydrates the same way on load, and the
+  // file is already in the offline cache, so it works on a plane too.
+  var KRAKEN_SRC = 'images/logo-krakenS.png';
+  var krakenImg = new Image(); krakenImg.src = KRAKEN_SRC;
+
+  var armed = null;              // {kind:'emoji', v} | {kind:'image', src, name}
 
   function paintEmoji() {
     var b = $('kdEmoji'), pop = $('kdEmojiPop');
     if (!b) return;
-    b.classList.toggle('on', !!armedEmoji);
-    b.innerHTML = armedEmoji
-      ? armedEmoji + ' <span class="kd-hk">click the frame</span>'
+    b.classList.toggle('on', !!armed);
+    b.innerHTML = armed
+      ? (armed.kind === 'emoji'
+          ? armed.v
+          : '<img src="' + armed.src + '" alt="" class="kd-emojicrest">') +
+        ' <span class="kd-hk">click the frame</span>'
       : '\u{1F600} Emoji';
     if (pop && !pop.innerHTML) {
-      pop.innerHTML = EMOJI.map(function (e) {
-        return '<button type="button" data-e="' + e + '">' + e + '</button>';
-      }).join('') + '<button type="button" class="kd-emojioff" data-e="">Stop</button>';
+      var h = '';
+      EMOJI_GROUPS.forEach(function (g) {
+        h += '<div class="kd-emojiHd">' + g.t + '</div>';
+        h += g.e.map(function (e) {
+          return '<button type="button" data-e="' + e + '">' + e + '</button>';
+        }).join('');
+      });
+      h += '<div class="kd-emojiHd">Crest</div>' +
+           '<button type="button" class="kd-emojikr" data-img="' + KRAKEN_SRC +
+           '" title="Drop the Kraken S on the play"><img src="' + KRAKEN_SRC + '" alt="">Kraken S</button>';
+      h += '<button type="button" class="kd-emojioff" data-e="">Stop</button>';
+      pop.innerHTML = h;
     }
   }
   function armEmoji(e) {
-    armedEmoji = e || null;
+    armed = e || null;
     $('kdEmojiPop').hidden = true;
     paintEmoji();
-    if (armedEmoji) toast('Click the frame to drop ' + armedEmoji + ' — Esc when you are done');
+    if (armed) toast('Click the frame to drop ' +
+      (armed.kind === 'emoji' ? armed.v : armed.name) + ' — Esc when you are done');
   }
   $('kdEmoji').onclick = function () {
-    if (armedEmoji) { armEmoji(null); return; }     // armed: this click puts it away
+    if (armed) { armEmoji(null); return; }          // armed: this click puts it away
     paintEmoji();
     var pop = $('kdEmojiPop');
     pop.hidden = !pop.hidden;
   };
   $('kdEmojiPop').addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
-    if (b) armEmoji(b.dataset.e);
+    if (!b) return;
+    if (b.dataset.img) { armEmoji({ kind: 'image', src: b.dataset.img, name: 'the Kraken S' }); return; }
+    armEmoji(b.dataset.e ? { kind: 'emoji', v: b.dataset.e } : null);
   });
 
   // On the document in CAPTURE, not on the canvas: at the target element the
   // engine's own pointerdown would run first whatever order we ask for, and
   // the click would start a drawing before we ever saw it.
   document.addEventListener('pointerdown', function (e) {
-    if (!armedEmoji || e.button !== 0) return;
+    if (!armed || e.button !== 0) return;
     if (e.target !== $('cv')) return;
     e.preventDefault(); e.stopPropagation();
     var m = drawnXY(e.offsetX, e.offsetY), w = S2W(m[0], m[1]);
     pushUndo();
-    var p = { id: id(), type: 'text', x: w[0], y: w[1], text: armedEmoji,
-              color: '#11181f', size: 2.2, rot: 0, emoji: true };
+    var p;
+    if (armed.kind === 'image') {
+      // A crest is a picture piece. _src is the path, so the autosave stays
+      // small and the file comes back from the offline cache on a plane.
+      var im = new Image(); im.src = armed.src;
+      p = { id: id(), type: 'image', x: w[0], y: w[1], size: 1.1, rot: 0,
+            color: null, num: '', label: '', img: im, _src: armed.src };
+    } else {
+      p = { id: id(), type: 'text', x: w[0], y: w[1], text: armed.v,
+            color: '#11181f', size: 2.2, rot: 0, emoji: true };
+    }
     // Same timing as any mark on footage: it comes up with the play it
     // belongs to and holds the clip if Clip pauses is on.
     if (rinkConfig === 'video') { p.delay = markStart(); p.dur = markSpan(); p.freeze = markFreeze; }
@@ -3596,6 +3632,88 @@
   document.addEventListener('pointerup', function () { pressed = false; }, true);
   document.addEventListener('pointercancel', function () { pressed = false; }, true);
 
+  // ---------------------------------------------------------
+  // Drag the corner dot to size an emoji, a crest or a label.
+  //
+  // A piece is scaled by ONE number, so this can only ever scale evenly —
+  // there is no way to drag it out of shape, which is what was asked for.
+  // The Size slider in the panel still does the same job for a fine nudge.
+  // ---------------------------------------------------------
+  var HANDLE_R = 7;
+  function sizedPiece() {
+    if (!sel || sel.kind !== 'piece') return null;
+    var p = null;
+    for (var i = 0; i < pieces.length; i++) if (pieces[i].id === sel.id) { p = pieces[i]; break; }
+    if (!p) return null;
+    return (p.type === 'text' || p.type === 'image') ? p : null;
+  }
+  function pieceBox(p) {
+    if (p.type === 'text') return [(p._wft || 10), (p._hft || 4)];
+    var w = 8 * (p.size || 1);
+    return [w, w * ((p.img && p.img.height && p.img.height / p.img.width) || 0.62)];
+  }
+  // Top-right of the box, carried round by the piece's own rotation so the
+  // dot sits on the corner you can actually see.
+  function handleXY(p) {
+    var b = pieceBox(p), dx = b[0] / 2, dy = -b[1] / 2;
+    var a = (p.rot || 0) * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+    return W2S(p.x + dx * cs - dy * sn, p.y + dx * sn + dy * cs);
+  }
+  function sizeLimits(p) {
+    return p.type === 'image' ? [1, 30] : [0.4, 6];
+  }
+  function drawSizeHandle() {
+    // Never while the recorder is running: this is editing furniture, and it
+    // would be burned into the video the players watch.
+    if (exporting || playing || reelPreview || breakUntil) return;
+    var p = sizedPiece(); if (!p) return;
+    var h = handleXY(p), c = cv.getContext('2d');
+    c.save();
+    c.beginPath(); c.arc(h[0], h[1], HANDLE_R, 0, 6.2832);
+    c.fillStyle = '#B9E60C';
+    c.strokeStyle = 'rgba(8,16,24,.85)'; c.lineWidth = 2;
+    c.fill(); c.stroke();
+    c.restore();
+  }
+  function onHandle(e) {
+    var p = sizedPiece(); if (!p) return null;
+    if (exporting || playing) return null;
+    var m = drawnXY(e.offsetX, e.offsetY), h = handleXY(p);
+    return Math.hypot(m[0] - h[0], m[1] - h[1]) <= HANDLE_R + 5 ? p : null;
+  }
+  var sizing = null;
+  document.addEventListener('pointerdown', function (e) {
+    if (armed || e.button !== 0 || e.target !== cv) return;
+    var p = onHandle(e); if (!p) return;
+    e.preventDefault(); e.stopPropagation();
+    var m = drawnXY(e.offsetX, e.offsetY), o = W2S(p.x, p.y);
+    var d0 = Math.hypot(m[0] - o[0], m[1] - o[1]);
+    if (d0 < 4) return;                       // on top of the centre: no ratio to take
+    pushUndo();
+    sizing = { p: p, d0: d0, s0: p.size || 1 };
+    try { cv.setPointerCapture(e.pointerId); } catch (x) { }
+  }, true);
+  window.addEventListener('pointermove', function (e) {
+    if (!sizing) {
+      // let the pointer say the dot is grabbable before it is grabbed
+      if (e.target === cv && !armed) cv.style.cursor = onHandle(e) ? 'nwse-resize' : '';
+      return;
+    }
+    var r = cv.getBoundingClientRect();
+    var m = drawnXY(e.clientX - r.left, e.clientY - r.top);
+    var o = W2S(sizing.p.x, sizing.p.y);
+    var lim = sizeLimits(sizing.p);
+    var s = sizing.s0 * (Math.hypot(m[0] - o[0], m[1] - o[1]) / sizing.d0);
+    sizing.p.size = Math.max(lim[0], Math.min(lim[1], s));
+    lastSig = ''; render();
+  });
+  window.addEventListener('pointerup', function () {
+    if (!sizing) return;
+    sizing = null;
+    updateInspector();               // the Size slider follows the drag
+    autosaveSoon();
+  });
+
   var _render = render;
   render = function () {
     if (!playing && !pressed && !exporting && !breakUntil && !isSeeking()) {
@@ -3607,6 +3725,7 @@
     // hands playback back to the playhead; the next Play is an ordinary one.
     if (reelPreview && !playing && !breakUntil) { reelPreview = false; reelAt = -1; }
     _render.apply(this, arguments);
+    drawSizeHandle();
     syncTimeline(false);
     // While recording, hand the freshly painted canvas to the encoder. Driving
     // the capture from the render loop rather than a fixed rate is what lets a

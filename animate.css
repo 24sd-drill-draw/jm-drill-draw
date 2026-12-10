@@ -607,3 +607,13 @@ body.kd-dropping .kd-dropzone{display:flex}
   background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
 .kd-emojipop button:hover{background:var(--panel2);border-color:var(--accent)}
 .kd-emojipop .kd-emojioff{width:100%;height:28px;font-size:12px;font-weight:700;color:var(--muted)}
+
+/* Picker groups, and the Kraken crest inside it */
+.kd-emojiHd{width:100%;font-size:10px;font-weight:800;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--muted);margin:3px 0 1px 2px}
+.kd-emojikr{width:100%;height:36px;display:flex;align-items:center;justify-content:center;
+  gap:7px;font-size:12px;font-weight:700;color:var(--ink);
+  background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
+.kd-emojikr:hover{background:var(--panel2);border-color:var(--accent)}
+.kd-emojikr img{height:20px;width:auto}
+.kd-emojicrest{height:16px;width:auto;vertical-align:-3px}
