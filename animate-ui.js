@@ -981,6 +981,8 @@
   // recently drawn mark at this point. It used to take the whole point — four
   // lines to lose one. The "Delete point" button still clears a whole point.
   document.addEventListener('keydown', function (e) {
+    // Esc puts the emoji away, the same key that cancels everything else here.
+    if (e.key === 'Escape' && armedEmoji && !typing(e)) { armEmoji(null); return; }
     if (e.key !== 'Delete' && e.key !== 'Backspace') return;
     if (typing(e) || rinkConfig !== 'video' || e.ctrlKey || e.metaKey || e.altKey) return;
     if (selSet.length === 1) return;              // one mark clicked: the engine deletes it
@@ -1128,6 +1130,69 @@
         (had ? ' · ' + had + ' already had cuts' : '') + ' — reel is ' + fmtT(reelTotal())
       : 'Every clip already has cuts on the reel');
   }
+  // ---------------------------------------------------------
+  // Emoji marks. A tick, a cross or a pair of eyes says in one glyph what a
+  // label needs a sentence for, and it still reads on a phone at arm's
+  // length. Underneath they are ordinary text pieces, so the pause, the
+  // drag, the corner handle, Delete, undo and the autosave all already work
+  // on them — nothing in the drawing engine had to learn about emoji.
+  // ---------------------------------------------------------
+  var EMOJI = ['✅', '❌', '⚠️', '\u{1F440}', '\u{1F525}', '\u{1F4AA}',
+               '\u{1F9E0}', '⭐', '\u{1F3AF}', '❗', '❓', '\u{1F6D1}',
+               '\u{1F44D}', '\u{1F44E}', '⏱️', '\u{1F504}', '⬆️',
+               '⬇️', '\u{1F945}', '\u{1F3D2}'];
+  var armedEmoji = null;
+
+  function paintEmoji() {
+    var b = $('kdEmoji'), pop = $('kdEmojiPop');
+    if (!b) return;
+    b.classList.toggle('on', !!armedEmoji);
+    b.innerHTML = armedEmoji
+      ? armedEmoji + ' <span class="kd-hk">click the frame</span>'
+      : '\u{1F600} Emoji';
+    if (pop && !pop.innerHTML) {
+      pop.innerHTML = EMOJI.map(function (e) {
+        return '<button type="button" data-e="' + e + '">' + e + '</button>';
+      }).join('') + '<button type="button" class="kd-emojioff" data-e="">Stop</button>';
+    }
+  }
+  function armEmoji(e) {
+    armedEmoji = e || null;
+    $('kdEmojiPop').hidden = true;
+    paintEmoji();
+    if (armedEmoji) toast('Click the frame to drop ' + armedEmoji + ' — Esc when you are done');
+  }
+  $('kdEmoji').onclick = function () {
+    if (armedEmoji) { armEmoji(null); return; }     // armed: this click puts it away
+    paintEmoji();
+    var pop = $('kdEmojiPop');
+    pop.hidden = !pop.hidden;
+  };
+  $('kdEmojiPop').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (b) armEmoji(b.dataset.e);
+  });
+
+  // On the document in CAPTURE, not on the canvas: at the target element the
+  // engine's own pointerdown would run first whatever order we ask for, and
+  // the click would start a drawing before we ever saw it.
+  document.addEventListener('pointerdown', function (e) {
+    if (!armedEmoji || e.button !== 0) return;
+    if (e.target !== $('cv')) return;
+    e.preventDefault(); e.stopPropagation();
+    var m = drawnXY(e.offsetX, e.offsetY), w = S2W(m[0], m[1]);
+    pushUndo();
+    var p = { id: id(), type: 'text', x: w[0], y: w[1], text: armedEmoji,
+              color: '#11181f', size: 2.2, rot: 0, emoji: true };
+    // Same timing as any mark on footage: it comes up with the play it
+    // belongs to and holds the clip if Clip pauses is on.
+    if (rinkConfig === 'video') { p.delay = markStart(); p.dur = markSpan(); p.freeze = markFreeze; }
+    pieces.push(p);
+    selOne('piece', p.id); updateInspector();
+    lastSig = ''; render(); syncTimeline(true); autosaveSoon();
+  }, true);
+  paintEmoji();
+
   $('kdAddAll').onclick = addAllClips;
   $('kdAddSeg').onclick = addSegment;
   $('kdLabelSeg').onclick = labelSegment;

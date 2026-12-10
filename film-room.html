@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Film Room</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230E1013'/><path d='M32 26v48l38-24z' fill='%23B9E60C'/></svg>">
-<link rel="stylesheet" href="animate.css?v=c4f3e03-202611132214">
+<link rel="stylesheet" href="animate.css?v=33f85e2-202612101432">
 
 <div class="kd-app">
 
@@ -347,6 +347,10 @@
         <button type="button" data-sj="1" title="Next segment start or end ( . )"><kbd class="kd-hk">.</kbd> Cut &#9658;</button>
       </div>
       <button class="tbtn" id="kdLabelSeg" title="Caption the segment the playhead is in: a name like &quot;Replacement&quot; or &quot;CBO&quot;, shown lower left while it plays and in the export">&#9998; Caption</button>
+      <span class="kd-emojiwrap">
+        <button class="tbtn" id="kdEmoji" title="Drop an emoji on the play — a tick, a cross, a pair of eyes. Pick one, then click the frame. It behaves like any other mark: it pauses the clip, drags, resizes and deletes">&#128512; Emoji</button>
+        <div class="kd-emojipop" id="kdEmojiPop" hidden></div>
+      </span>
       <span class="kd-selinfo" id="kdReelInfo">reel empty — Export uses in/out</span>
       <button class="tbtn" id="kdPlayReel" title="Watch the reel through — every segment in order, with the card between">&#9654; Play reel</button>
       <button class="tbtn" id="kdClearSegs" title="Empty the reel">Clear reel</button>
@@ -496,8 +500,8 @@
 <script src="vendor-mp4box.js"></script>
 <script src="vendor-mp4muxer.js"></script>
 <script src="repack.js"></script>
-<script src="app.js?v=c4f3e03-202611132214"></script>
-<script src="animate-ui.js?v=c4f3e03-202611132214"></script>
+<script src="app.js?v=33f85e2-202612101432"></script>
+<script src="animate-ui.js?v=33f85e2-202612101432"></script>
 <script>
   // Offline copy (sw.js): online nothing changes; offline this page still opens.
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () { });
