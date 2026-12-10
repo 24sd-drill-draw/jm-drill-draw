@@ -3757,7 +3757,7 @@ function sheetHead(){
   // history, which is the thing standing between Josh and a lost board. A
   // crest he uploaded by hand still travels, because nothing else holds it.
   return {team:v('shTeam'), coach:v('shCoach'), date:v('shDate'), time:v('shTime'),
-    rink:v('shRink'),
+    rink:v('shRink'), notes:v('shNotes'),
     logoF:sheetLogoF, logoB:sheetLogoB,
     upF: SHEET_UP.atF ? null : (SHEET_UP.f||null),
     upB: SHEET_UP.atB ? null : (SHEET_UP.b||null),
@@ -3773,6 +3773,9 @@ function applySheetHead(h){
   if(h.coach) set('shCoach', h.coach);
   set('shDate',h.date); set('shTime',h.time);
   set('shRink',h.rink);
+  // The note belongs to the day, so an opened practice always sets it - and
+  // clearing it is a real change, unlike team and coach above.
+  { const el=document.getElementById('shNotes'); if(el) el.value=h.notes||''; }
   rememberWho();
   // A crest that came from the drills folder outranks the one saved inside a
   // board. Restoring yesterday's practice used to drag yesterday's crest back
@@ -4426,6 +4429,7 @@ function practiceSheet(){
             return bits.length?('   ('+bits.join('  ·  ')+')'):'';
           })())+
           (h.rink?fld('RINK',h.rink):'')+
+          (h.notes?'<div class="f note"><b>NOTES:</b><span>'+esc(h.notes)+'</span></div>':'')+
           (ice?'<div class="f ice"><b>ON ICE:</b><span>Session '+ice.n+' of the season &nbsp;·&nbsp; '+
             fmtH(ice.hours)+' hours to date</span></div>':'')+'</div>'
       : ('<div class="rightcol">'+lineupHTML()+benchHTML()+
@@ -4506,6 +4510,9 @@ function practiceSheet(){
     '.f b{width:50px;letter-spacing:.5px;flex:0 0 auto}'+
     '.f span{flex:1}'+
     // the running count reads as a note on the practice, not another blank to fill
+    // a note is a sentence, not a field - it wraps rather than running off
+    '.f.note{align-items:flex-start}'+
+    '.f.note span{white-space:normal;line-height:1.3}'+
     '.f.ice{background:#F2F5F7;font-size:10.5px}'+
     '.f.ice span{font-weight:700;letter-spacing:.2px}'+
     // page 2: the lineup grid, blank to fill in at the rink
@@ -5257,7 +5264,7 @@ if(_sheetBtn){
   }
 }
 function shDateValue(){ const el=document.getElementById('shDate'); return el?el.value:''; }
-['shTeam','shCoach','shDate','shTime'].forEach(i=>{
+['shTeam','shCoach','shDate','shTime','shNotes'].forEach(i=>{
   const el=document.getElementById(i); if(el) el.addEventListener('input', autosave);
 });
 /* TEAM and COACH are set once and then true all season, but they lived only as
