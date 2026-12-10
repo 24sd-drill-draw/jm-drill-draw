@@ -4366,6 +4366,12 @@ function practiceSheet(){
   // Filled from the line-up card's export when it holds this date, blank when it
   // does not - a grid you can still write on beats a grid that is not there.
   const found=linesForDate(h.date);
+  // Lines in hand but none for this sheet is worth saying out loud. The back
+  // page still prints, as a grid to write on - it is just not filled in.
+  if(!found && LINES.days && Object.keys(LINES.days).length){
+    toast(h.date ? 'No lines loaded for '+h.date+' — the lineup grid prints blank'
+                 : 'No date on the sheet, so the lines cannot be matched — the lineup grid prints blank');
+  }
   // Who is not skating. The card knows - Josh knew it off the top of his head
   // for Wednesday - and a sheet that lists the lines should say who is out of
   // them, or you count heads on the ice and come up short.
@@ -5264,6 +5270,20 @@ if(_sheetBtn){
   }
 }
 function shDateValue(){ const el=document.getElementById('shDate'); return el?el.value:''; }
+/* An empty date box is not neutral - it is the thing that quietly empties the
+   lineup grid on the sheet, because the lines are matched to the sheet BY date.
+   Lines loaded, date blank, and the back page prints empty with nothing said.
+   So a board with no date starts on today, which is the right answer nearly
+   every time and is one keystroke to change when it is not. Restoring or
+   opening a practice sets its own date over this. */
+(function startOnToday(){
+  const el=document.getElementById('shDate'); if(!el || el.value) return;
+  const t=new Date();
+  el.value=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+  if(typeof buildSessionSel==='function') buildSessionSel();
+  if(typeof updateIceCount==='function') updateIceCount();
+  if(typeof updateLinesState==='function') updateLinesState();
+})();
 ['shTeam','shCoach','shDate','shTime','shNotes'].forEach(i=>{
   const el=document.getElementById(i); if(el) el.addEventListener('input', autosave);
 });
