@@ -4546,34 +4546,41 @@ function practiceSheet(){
     // C and G come out half the width of LW with nothing in any of them
     // wider than the fields box on the front: a last name needs the room a bare
     // number did not
-    '.lineup{margin-left:auto;width:72%;border-collapse:collapse;table-layout:fixed;font-size:9.5px}'+
+    // 78%, not 72%: at the bigger type "89 Nussbaum" measured 95px in a 96px
+    // column, which is not headroom, it is luck. The crest beside it still has
+    // more width than the 150px it is capped at.
+    '.lineup{margin-left:auto;width:78%;border-collapse:collapse;table-layout:fixed;font-size:11.5px}'+
     '.lineup col{width:16.666%}'+
     // Rows read down a column, so they share a left edge: the jersey squares
     // line up into a strip you can read the navy/white split off at a glance.
     // Centred, every square starts wherever its name length puts it.
     '.lineup th,.lineup td{border:1px solid #111;overflow:hidden;white-space:nowrap}'+
+    // Sized up off the printed sheet: the grid was set small to be safe and
+    // the cells were mostly white space. The widest surname on the roster is
+    // Ostrander at 9 characters, which is what the column has to hold at this
+    // size - and does, with room over.
     '.lineup th{text-align:center;font-weight:800;letter-spacing:.6px;background:#F2F5F7;'+
-      'height:15px;font-size:9.5px;padding:0 2px}'+
-    '.lineup td{height:21px;text-align:left;padding:0 2px 0 3px;font-weight:600;color:#333;'+
-      'font-size:9px;letter-spacing:-.1px}'+
+      'height:17px;font-size:11px;padding:0 2px}'+
+    '.lineup td{height:26px;text-align:left;padding:0 2px 0 4px;font-weight:600;color:#222;'+
+      'font-size:11.5px;letter-spacing:-.1px}'+
     // the number carries the row; the surname is support
-    '.lineup td b{font-weight:800;color:#111;font-size:9.5px;'+
-      'font-variant-numeric:tabular-nums;display:inline-block;min-width:13px;text-align:right}'+
+    '.lineup td b{font-weight:800;color:#111;font-size:12px;'+
+      'font-variant-numeric:tabular-nums;display:inline-block;min-width:16px;text-align:right}'+
     '.lineup td:empty{background:#FCFDFD}'+
     // the card's own FINAL chip, carried onto the paper
-    '.rightcol{margin-left:auto;width:72%}'+
+    '.rightcol{margin-left:auto;width:78%}'+
     '.rightcol .lineup{width:100%;margin-left:0}'+
-    '.bench{font-size:9px;padding:2px 0 0;color:#111}'+
+    '.bench{font-size:10.5px;padding:3px 0 0;color:#111}'+
     '.bench b{letter-spacing:.4px}'+
-    '.lockmark{font-size:8px;font-weight:800;letter-spacing:.6px;'+
+    '.lockmark{font-size:9px;font-weight:800;letter-spacing:.6px;'+
       'padding:1px 0 0;color:#8a8a8a;text-align:right}'+
     '.lockmark.fin{color:#111}'+
     // the jersey colour as a square beside the number, so it survives a mono
     // printer as a shape rather than vanishing into a grey cell
-    '.jz{display:inline-block;width:6px;height:6px;border:1px solid #111;margin-right:3px;'+
+    '.jz{display:inline-block;width:7px;height:7px;border:1px solid #111;margin-right:4px;'+
       'vertical-align:baseline;print-color-adjust:exact;-webkit-print-color-adjust:exact}'+
     // a cell with no jersey still starts its number where the others do
-    '.lineup td .nj{display:inline-block;width:6px;margin-right:3px}'+
+    '.lineup td .nj{display:inline-block;width:7px;margin-right:4px}'+
     '.row{display:flex;align-items:stretch;gap:7px;margin-bottom:9px;page-break-inside:avoid}'+
     '.rink{width:62%;height:auto;border:1px solid #111;border-radius:12px;align-self:flex-start}'+
     // title box on top, ruled lines filling the rest - one block per rink
