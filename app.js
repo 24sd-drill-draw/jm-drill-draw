@@ -4508,15 +4508,26 @@ function practiceSheet(){
     'html,body{width:100%;background:#fff;color:#111;'+
       'font:12px/1.35 system-ui,Segoe UI,Arial,sans-serif;'+
       'print-color-adjust:exact;-webkit-print-color-adjust:exact}'+
-    '.page{position:relative;width:100%;page-break-after:always}'+
+    /* THE PAGE IS A FIXED BOX AND THE FOUR ROWS DIVIDE WHAT THE HEADER LEAVES.
+       It used to be width:100% and whatever height the rows came to, so every
+       time the header grew - ON ICE, then RINK, then NOTES, then bigger names
+       on the lineup - the fourth rink was pushed a little further until it
+       tipped onto a third page. Four rinks a side, front and back, is what the
+       sheet IS; it cannot be left to add up.
+       Letter less the 8mm/10mm margins: 195.9 x 263.4mm. A hair under on the
+       height so a rounding error cannot spill one row onto a page of its own. */
+    '.page{position:relative;width:195.9mm;height:262mm;margin:0 auto;overflow:hidden;'+
+      'display:flex;flex-direction:column;gap:7px;page-break-after:always}'+
     '.page:last-child{page-break-after:auto}'+
+    // on screen only: show where the paper ends, since that is the whole point
+    '@media screen{.page{outline:1px solid #ccd3d9;margin-bottom:14px}}'+
     // header: crest left, the fields box right, nothing underlining the page
     // STRETCH, not flex-start. The crest used to be pinned at 72px tall while
     // the fields block beside it kept gaining rows - ON ICE, then RINK - so the
     // mark sat in the top corner of a box that had grown under it. The crest
     // box now takes the height of the fields block, whatever that is this week,
     // and the picture fills it as far as its own shape allows.
-    '.hdr{display:flex;align-items:stretch;gap:16px;margin-bottom:7px}'+
+    '.hdr{display:flex;align-items:stretch;gap:16px;flex:0 0 auto}'+
     '.crestbox{flex:1 1 0;min-width:0;display:flex;align-items:center;'+
       'justify-content:flex-start;overflow:hidden}'+
     // contain, so a wide lockup fills the width and a square crest fills the
@@ -4581,8 +4592,14 @@ function practiceSheet(){
       'vertical-align:baseline;print-color-adjust:exact;-webkit-print-color-adjust:exact}'+
     // a cell with no jersey still starts its number where the others do
     '.lineup td .nj{display:inline-block;width:7px;margin-right:4px}'+
-    '.row{display:flex;align-items:stretch;gap:7px;margin-bottom:9px;page-break-inside:avoid}'+
-    '.rink{width:62%;height:auto;border:1px solid #111;border-radius:12px;align-self:flex-start}'+
+    // flex:1 1 0 with min-height:0 - the four rows share the height left over,
+    // whatever the header took, instead of each asking for its own
+    '.row{display:flex;align-items:stretch;gap:7px;flex:1 1 0;min-height:0;'+
+      'overflow:hidden;page-break-inside:avoid}'+
+    // max- on both axes, auto on both: the rink is as large as fits in the row
+    // AND in its 62%, and is never stretched to meet either one
+    '.rink{max-width:62%;max-height:100%;width:auto;height:auto;object-fit:contain;'+
+      'border:1px solid #111;border-radius:12px;align-self:flex-start}'+
     // title box on top, ruled lines filling the rest - one block per rink
     '.col{flex:1;display:flex;flex-direction:column;min-width:0}'+
     '.ttl{border:1px solid #111;padding:2px 6px;font-weight:800;font-size:11px;'+
