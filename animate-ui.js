@@ -1144,12 +1144,15 @@
                       '⬇️', '\u{1F945}', '\u{1F3D2}'] },
     { t: 'Faces', e: ['\u{1F62D}', '\u{1F622}', '\u{1F602}', '\u{1F621}', '\u{1F92C}', '\u{1F92F}',
                       '\u{1F633}', '\u{1F926}', '\u{1F937}', '\u{1F644}', '\u{1F624}', '\u{1F62E}',
-                      '\u{1F976}', '\u{1F480}', '\u{1FAE1}', '\u{1F60E}'] }
+                      '\u{1F976}', '\u{1F480}', '\u{1FAE1}', '\u{1F60E}', '\u{1F9C1}'] }
   ];
   // The crest goes on as a picture, not a glyph. _src is the file's path, not
   // a data URL: the autosave lives in localStorage and a PNG baked into every
   // save would fill it. The path rehydrates the same way on load, and the
   // file is already in the offline cache, so it works on a plane too.
+  // Phrases he says on the bench often enough to want them one click away.
+  // Add to this list and they turn up in the picker; nothing else to change.
+  var SAYINGS = ['Handle it'];
   var KRAKEN_SRC = 'images/logo-krakenS.png';
   var krakenImg = new Image(); krakenImg.src = KRAKEN_SRC;
 
@@ -1160,9 +1163,9 @@
     if (!b) return;
     b.classList.toggle('on', !!armed);
     b.innerHTML = armed
-      ? (armed.kind === 'emoji'
-          ? armed.v
-          : '<img src="' + armed.src + '" alt="" class="kd-emojicrest">') +
+      ? (armed.kind === 'emoji' ? armed.v
+         : armed.kind === 'say' ? String(armed.v).replace(/[<>&]/g, '')
+         : '<img src="' + armed.src + '" alt="" class="kd-emojicrest">') +
         ' <span class="kd-hk">click the frame</span>'
       : '\u{1F600} Emoji';
     if (pop && !pop.innerHTML) {
@@ -1173,6 +1176,12 @@
           return '<button type="button" data-e="' + e + '">' + e + '</button>';
         }).join('');
       });
+      h += '<div class="kd-emojiHd">Sayings</div>';
+      h += SAYINGS.map(function (s) {
+        return '<button type="button" class="kd-emojisay" data-say="' +
+          s.replace(/"/g, '&quot;') + '" title="Drop &quot;' + s.replace(/"/g, '&quot;') +
+          '&quot; on the play">' + s.replace(/[<>&]/g, '') + '</button>';
+      }).join('');
       h += '<div class="kd-emojiHd">Crest</div>' +
            '<button type="button" class="kd-emojikr" data-img="' + KRAKEN_SRC +
            '" title="Drop the Kraken S on the play"><img src="' + KRAKEN_SRC + '" alt="">Kraken S</button>';
@@ -1197,6 +1206,7 @@
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
     if (b.dataset.img) { armEmoji({ kind: 'image', src: b.dataset.img, name: 'the Kraken S' }); return; }
+    if (b.dataset.say) { armEmoji({ kind: 'say', v: b.dataset.say, name: '"' + b.dataset.say + '"' }); return; }
     armEmoji(b.dataset.e ? { kind: 'emoji', v: b.dataset.e } : null);
   });
 
@@ -1217,8 +1227,11 @@
       p = { id: id(), type: 'image', x: w[0], y: w[1], size: 1.1, rot: 0,
             color: null, num: '', label: '', img: im, _src: armed.src };
     } else {
+      // A glyph wants to be big; a phrase at that size covers the play.
+      var isGlyph = armed.kind === 'emoji';
       p = { id: id(), type: 'text', x: w[0], y: w[1], text: armed.v,
-            color: '#11181f', size: 2.2, rot: 0, emoji: true };
+            color: '#11181f', size: isGlyph ? 2.2 : 1.4, rot: 0 };
+      if (isGlyph) p.emoji = true;
     }
     // Same timing as any mark on footage: it comes up with the play it
     // belongs to and holds the clip if Clip pauses is on.
