@@ -2927,7 +2927,27 @@ function possessionHTML(p){ const legs=p.legs||[];
   if(legs.length) h+='<button class="tbtn" id="pk_clear" style="width:100%;margin-top:2px">Clear possession</button>';
   return h+'<hr style="border:0;border-top:1px solid var(--line);margin:10px 0">';
 }
-function colorBtns(cur){ const cols=['#11181f','#E8313A','#2FA866','#2F6FE0','#7EC8E3','#F2811D','#E7B416','#8A2BE2','#5BC2D6','#FFFFFF'];
+/* The jersey colours FIRST, read straight off COLORS, then the object-only
+   extras. The two lists were written out separately and had drifted: the blue
+   on the Players rail (#1E7FA0) was not offered here at all, so recolouring a
+   selection could not give you the colour you had picked the players in. Near
+   duplicates are dropped on the way through - two reds a shade apart are not a
+   choice, they are a trap. */
+function paletteCols(){
+  const jersey=[COLORS.blue,COLORS.red,COLORS.white,COLORS.black,
+                COLORS.yellow,COLORS.green,COLORS.babyblue];
+  const extra=['#2F6FE0','#F2811D','#8A2BE2','#5BC2D6'];
+  const out=[], seen=[];
+  const near=(a,b)=>{ const v=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+    const [r1,g1,b1]=v(a), [r2,g2,b2]=v(b);
+    return Math.abs(r1-r2)+Math.abs(g1-g2)+Math.abs(b1-b2) < 40; };
+  [...jersey,...extra].forEach(c=>{
+    if(!c || seen.some(x=>x.toLowerCase()===c.toLowerCase() || near(x,c))) return;
+    seen.push(c); out.push(c);
+  });
+  return out;
+}
+function colorBtns(cur){ const cols=paletteCols();
   return '<div style="display:flex;gap:6px;flex-wrap:wrap">'+cols.map(c=>'<div data-col="'+c+'" style="width:24px;height:24px;border-radius:6px;background:'+c+';cursor:pointer;'+(c==='#FFFFFF'?'border:1px solid #244A66;':'')+(c===cur?'outline:2px solid #5BC2D6;outline-offset:1px;':'')+'"></div>').join('')+'</div>'; }
 function bind(idd,ev,fn){ const el=byId(idd); if(el) el.addEventListener(ev,e=>fn(e.target.value)); }
 function byId(i){ return document.getElementById(i); }
