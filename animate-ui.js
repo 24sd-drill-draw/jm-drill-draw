@@ -2156,7 +2156,14 @@
       var h = await window.showDirectoryPicker({ id: 'filmRoomClips', mode: 'read' });
       await saveFolder(h);
       await reconnectFromFolder(h);
-    } catch (e) { /* cancelled */ }
+    } catch (e) {
+      // Chrome refuses the well-known Windows folders outright - Downloads,
+      // Desktop, Documents - saying they "contain system files". A folder
+      // INSIDE one is fine, and that refusal looked identical to pressing
+      // Cancel, which left you staring at a dialog that told you nothing.
+      if (e && e.name === 'AbortError') return;                // really cancelled
+      toast('Chrome will not open Downloads or Desktop themselves — make a folder inside one and pick that');
+    }
   }
   // On load: if clips are waiting and a folder is remembered, offer one click.
   loadFolder().then(function (h) {
