@@ -1138,7 +1138,7 @@
   // on them — nothing in the drawing engine had to learn about emoji.
   // ---------------------------------------------------------
   var EMOJI_GROUPS = [
-    { t: 'Calls', e: ['✅', '❌', '⚠️', '\u{1F440}', '\u{1F3AF}', '\u{1F6D1}',
+    { t: 'Calls', e: ['➕', '➖', '✅', '❌', '⚠️', '\u{1F440}', '\u{1F3AF}', '\u{1F6D1}',
                       '❗', '❓', '⭐', '\u{1F525}', '\u{1F4AA}', '\u{1F9E0}',
                       '\u{1F44D}', '\u{1F44E}', '⏱️', '\u{1F504}', '⬆️',
                       '⬇️', '\u{1F945}', '\u{1F3D2}'] },
@@ -1167,7 +1167,7 @@
          : armed.kind === 'say' ? String(armed.v).replace(/[<>&]/g, '')
          : '<img src="' + armed.src + '" alt="" class="kd-emojicrest">') +
         ' <span class="kd-hk">click the frame</span>'
-      : '\u{1F600} Emoji';
+      : '+ \u{1F600} Emoji';
     if (pop && !pop.innerHTML) {
       var h = '';
       EMOJI_GROUPS.forEach(function (g) {
@@ -1196,12 +1196,35 @@
     if (armed) toast('Click the frame to drop ' +
       (armed.kind === 'emoji' ? armed.v : armed.name) + ' — Esc when you are done');
   }
+  // The panel is position:fixed, so it has to be told where to go. Above the
+  // button by preference, below it when there is no room above, and never off
+  // either edge of the window.
+  function placeEmojiPop() {
+    var pop = $('kdEmojiPop'), b = $('kdEmoji').getBoundingClientRect();
+    pop.style.visibility = 'hidden'; pop.hidden = false;      // measure it first
+    var w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+    var top = b.top - h - gap;
+    if (top < 8) top = Math.min(b.bottom + gap, innerHeight - h - 8);
+    pop.style.top = Math.max(8, top) + 'px';
+    pop.style.left = Math.round(Math.max(8, Math.min(b.left, innerWidth - w - 8))) + 'px';
+    pop.style.visibility = '';
+  }
   $('kdEmoji').onclick = function () {
     if (armed) { armEmoji(null); return; }          // armed: this click puts it away
     paintEmoji();
     var pop = $('kdEmojiPop');
-    pop.hidden = !pop.hidden;
+    if (pop.hidden) placeEmojiPop(); else pop.hidden = true;
   };
+  // A click anywhere else, or Esc, puts the panel away.
+  document.addEventListener('pointerdown', function (e) {
+    var pop = $('kdEmojiPop');
+    if (pop.hidden) return;
+    if (e.target.closest && e.target.closest('.kd-emojiwrap')) return;
+    pop.hidden = true;
+  });
+  window.addEventListener('resize', function () {
+    if (!$('kdEmojiPop').hidden) placeEmojiPop();
+  });
   $('kdEmojiPop').addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
@@ -2038,6 +2061,60 @@
   }
   function loadFolder() { return idb(function (st) { return st.get('clipFolder'); }); }
 
+  // A dragged file arrives with a Windows handle attached, and a handle is one
+  // of the few things that CAN be kept across a reload. Keeping them by name
+  // means a reload costs nothing when Chrome still counts the grant as live,
+  // and one click when it does not - with no folder to point at, which is the
+  // whole point when the clips are loose in Downloads.
+  var clipHandles = null;
+  function saveHandles(m) {
+    return idb(function (st) { try { return st.put(m, 'clipHandles'); } catch (e) { return null; } });
+  }
+  function loadHandles() { return idb(function (st) { return st.get('clipHandles'); }); }
+  async function rememberHandles(map) {
+    var keep = clipHandles || {};
+    for (var k in map) if (map[k]) keep[k] = map[k];
+    clipHandles = keep;
+    try { await saveHandles(keep); } catch (e) { }
+  }
+  function handlesWaiting() {
+    if (!clipHandles) return 0;
+    return clips.filter(function (c) { return !c.file && clipHandles[c.name]; }).length;
+  }
+
+  // ask=false on boot (take only what is already granted, silently);
+  // ask=true from the button, where a real click lets Chrome prompt.
+  async function reconnectFromHandles(ask) {
+    if (!clipHandles) return 0;
+    var n = 0, refused = 0;
+    for (var i = 0; i < clips.length; i++) {
+      var c = clips[i];
+      if (c.file) continue;
+      var h = clipHandles[c.name];
+      if (!h || typeof h.queryPermission !== 'function') continue;
+      var perm = 'denied';
+      try {
+        perm = await h.queryPermission({ mode: 'read' });
+        if (perm !== 'granted' && ask) perm = await h.requestPermission({ mode: 'read' });
+      } catch (e) { continue; }
+      if (perm !== 'granted') { refused++; continue; }
+      try {
+        var f = await h.getFile();
+        if (await canRead(f)) { c.file = f; c.missing = false; n++; }
+      } catch (e) { }
+    }
+    if (n) {
+      paintClips(); paintReelInfo(); paintList();
+      if (clipAt < 0) switchClip(clips.findIndex(function (c) { return !!c.file; }));
+      else { lastSig = ''; render(); }
+      toast('Reopened ' + n + ' clip' + (n === 1 ? '' : 's') + ' with their marks' +
+            (refused ? ' · ' + refused + ' still need permission' : ''));
+    } else if (ask) {
+      toast('Windows would not reopen those files — pick them again');
+    }
+    return n;
+  }
+
   // Hand every waiting clip its file out of the folder, by name.
   async function reconnectFromFolder(h) {
     if (!h || typeof h.getFileHandle !== 'function') {
@@ -2084,6 +2161,10 @@
     if (!h) return;
     folderHandle = h; paintClips(); tryAutoReconnect();
   });
+  loadHandles().then(function (m) {
+    if (!m) return;
+    clipHandles = m; paintClips(); tryAutoReconnect();
+  });
 
   // A reload always loses the open FILES: a page is not allowed to hold a
   // handle on your disk across one, or any site you visited could carry on
@@ -2100,9 +2181,14 @@
   async function tryAutoReconnect() {
     if (autoTried) return;
     var h = folderHandle;
-    if (!h || !clips.length) return;
+    if (!clips.length) return;
+    if (!h && !clipHandles) return;
     if (!clips.some(function (c) { return !c.file; })) return;   // nothing waiting
     autoTried = true;
+    // Handles first: they cover loose files, which a folder cannot.
+    var did = await reconnectFromHandles(false);
+    if (did && !clips.some(function (c) { return !c.file; })) return;
+    if (!h) return;
     var ok = false;
     try { ok = (await h.queryPermission({ mode: 'read' })) === 'granted'; } catch (e) { ok = false; }
     if (ok) reconnectFromFolder(h);
@@ -2162,8 +2248,16 @@
     // matching each file to its clip by name.
     var need = clips.filter(function (c) { return !c.file; }).length;
     if (need) {
+      // One click when the files themselves are remembered - no folder needed,
+      // which is the case when they were dragged in loose.
+      var hw = handlesWaiting();
+      if (hw) {
+        h += '<button type="button" class="kd-clipadd go" id="kdReopen" title="Reopen the ' + hw +
+          ' clip' + (hw === 1 ? '' : 's') + ' you had open last time, straight from where they live on disk">' +
+          '&#8635; Reopen ' + hw + ' clip' + (hw === 1 ? '' : 's') + '</button>';
+      }
       // One click when the folder is already known, which is the usual case.
-      if (folderHandle && window.showDirectoryPicker) {
+      if (!hw && folderHandle && window.showDirectoryPicker) {
         h += '<button type="button" class="kd-clipadd go" id="kdReconnect" title="Fetch all ' + need +
           ' waiting clips out of the folder you used last time">&#8635; Reconnect ' + need + ' clip' +
           (need === 1 ? '' : 's') + '</button>';
@@ -2252,6 +2346,7 @@
     var x = e.target.closest ? e.target.closest('.kd-clipx') : null;
     if (x) { e.stopPropagation(); removeClip(+x.dataset.close); return; }
     if (e.target.closest('#kdClearClips')) { clearAllClips(); return; }
+    if (e.target.closest('#kdReopen')) { reconnectFromHandles(true); return; }
     if (e.target.closest('#kdReconnect')) { reconnectFromFolder(folderHandle); return; }
     if (e.target.closest('#kdPickFolder')) { pickFolder(); return; }
     if (e.target.closest('#kdClipAdd') || e.target.closest('#kdPickAll')) { pendingPick = -1; openVideo(); return; }
@@ -2553,7 +2648,7 @@
   }
 
   async function takeDrop(jobs, plain) {
-    var files = [], folder = null, loose = 0;
+    var files = [], folder = null, loose = 0, grabbed = {};
     var handles = [];
     try { handles = await Promise.all(jobs); } catch (x) { handles = []; }
     for (var i = 0; i < handles.length; i++) {
@@ -2563,7 +2658,10 @@
         folder = folder || h;
         try { await filesInFolder(h, files); } catch (x) { }
       } else {
-        try { var f = await h.getFile(); if (isVideoFile(f)) { files.push(f); loose++; } } catch (x) { }
+        try {
+          var f = await h.getFile();
+          if (isVideoFile(f)) { files.push(f); loose++; grabbed[f.name] = h; }
+        } catch (x) { }
       }
     }
     if (!files.length) {                       // older browser, or handles refused
@@ -2589,8 +2687,9 @@
       try { await saveFolder(folder); } catch (x) { }
       note = 'folder remembered, so Reconnect works after a reload';
     } else if (loose) {
-      note = 'use Folder… if you want Reconnect after a reload';
+      note = 'remembered, so a reload brings them back';
     }
+    if (loose) await rememberHandles(grabbed);
     intakeClips(files, note);
   }
 

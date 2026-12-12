@@ -598,8 +598,12 @@ body.kd-dropping .kd-dropzone{display:flex}
 /* ---- Emoji marks: pick one, then click the frame ---- */
 .kd-emojiwrap{position:relative;display:inline-flex}
 #kdEmoji.on{background:var(--accent);border-color:var(--accent);color:#10202C}
-.kd-emojipop{position:absolute;bottom:calc(100% + 6px);left:0;z-index:70;
-  width:252px;padding:7px;display:flex;flex-wrap:wrap;gap:4px;
+/* fixed, not absolute: the button sits inside the timeline strip, which
+   clips its overflow, so an absolutely placed panel is simply cut away.
+   Its position is measured from the button each time it opens. */
+.kd-emojipop{position:fixed;z-index:200;
+  width:252px;max-height:min(70vh,520px);overflow-y:auto;
+  padding:7px;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;
   background:var(--navy);border:1px solid var(--line);border-radius:10px;
   box-shadow:var(--shadow)}
 .kd-emojipop[hidden]{display:none}
@@ -611,14 +615,14 @@ body.kd-dropping .kd-dropzone{display:flex}
 /* Picker groups, and the Kraken crest inside it */
 .kd-emojiHd{width:100%;font-size:10px;font-weight:800;letter-spacing:.09em;
   text-transform:uppercase;color:var(--muted);margin:3px 0 1px 2px}
-.kd-emojikr{width:100%;height:36px;display:flex;align-items:center;justify-content:center;
+.kd-emojipop .kd-emojikr{width:100%;height:36px;display:flex;align-items:center;justify-content:center;
   gap:7px;font-size:12px;font-weight:700;color:var(--ink);
   background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
-.kd-emojikr:hover{background:var(--panel2);border-color:var(--accent)}
-.kd-emojikr img{height:20px;width:auto}
+.kd-emojipop .kd-emojikr:hover{background:var(--panel2);border-color:var(--accent)}
+.kd-emojipop .kd-emojikr img{height:20px;width:auto}
 .kd-emojicrest{height:16px;width:auto;vertical-align:-3px}
 
 /* Ready-made phrases in the picker */
-.kd-emojisay{width:100%;height:32px;font-size:12.5px;font-weight:700;color:var(--ink);
+.kd-emojipop .kd-emojisay{width:100%;height:32px;font-size:12.5px;font-weight:700;color:var(--ink);
   background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
-.kd-emojisay:hover{background:var(--panel2);border-color:var(--accent)}
+.kd-emojipop .kd-emojisay:hover{background:var(--panel2);border-color:var(--accent)}
