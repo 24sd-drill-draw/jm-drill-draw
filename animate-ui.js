@@ -1788,7 +1788,7 @@
         a[0] + w / 2, a[1] + h / 2);
       ctx.textAlign = 'start';
     }
-    // The segment's caption, lower left — the way a pro breakdown names each
+    // The segment's caption, top right — the way a pro breakdown names each
     // clip ("Replacement", "CBO"). It is burned into the export with the rest.
     var capSeg = null;
     for (var ci = 0; ci < segments.length; ci++) {
@@ -1799,10 +1799,12 @@
       ctx.font = '600 ' + fs + 'px system-ui,Segoe UI,sans-serif';
       var tw = ctx.measureText(capSeg.label).width, pad = fs * 0.45;
       // Top of the picture: a LiveBarn frame is mostly roof up there, while
-      // the bottom is the near boards and the play.
-      var bx2 = a[0], by2 = a[1] + h * 0.03;
+      // the bottom is the near boards and the play. Right, not left, because
+      // the score bug sits in the left corner of this footage.
+      var bw2 = tw + pad * 2;
+      var bx2 = a[0] + w - bw2, by2 = a[1] + h * 0.03;
       ctx.fillStyle = 'rgba(10,12,16,.72)';
-      ctx.fillRect(bx2, by2, tw + pad * 2, fs * 1.6);
+      ctx.fillRect(bx2, by2, bw2, fs * 1.6);
       ctx.fillStyle = '#fff';
       ctx.textBaseline = 'middle';
       ctx.fillText(capSeg.label, bx2 + pad, by2 + fs * 0.8);
@@ -3091,7 +3093,7 @@
     if (cap) {
       var rc = listRow(+cap.dataset.cap);
       if (!rc) return;
-      var v = window.prompt('Caption for this cut (shows lower left while it plays):', rc.seg.label || '');
+      var v = window.prompt('Caption for this cut (shows top right while it plays):', rc.seg.label || '');
       if (v === null) return;
       v = v.trim(); if (v) rc.seg.label = v; else delete rc.seg.label;
       paintList(); lastSig = ''; render(); autosaveSoon();
@@ -3301,7 +3303,7 @@
     for (var k = 0; k < segments.length; k++) if (tNow >= segments[k].in && tNow <= segments[k].out) { i = k; break; }
     if (i < 0) { toast(segments.length ? 'Park the playhead inside a segment first' : 'Add a segment to the reel first'); return; }
     var s = segments[i];
-    var v = window.prompt('Caption for segment ' + (i + 1) + ' (shows lower left while it plays; leave empty to remove):', s.label || '');
+    var v = window.prompt('Caption for segment ' + (i + 1) + ' (shows top right while it plays; leave empty to remove):', s.label || '');
     if (v === null) return;
     v = v.trim();
     if (v) s.label = v; else delete s.label;
