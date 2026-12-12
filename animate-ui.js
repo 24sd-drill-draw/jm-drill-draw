@@ -2326,9 +2326,17 @@
     }, { once: true });
 
     vid.addEventListener('error', function () {
-      var n = vidName;
+      var n = shortName(vidName);
+      // Say which of the three it is. "Try MP4 (H.264)" on a file that already
+      // IS H.264 sends you off rewrapping a clip that was never the problem;
+      // the usual cause is the file going out from under us, not its format.
+      var c = (vid.error && vid.error.code) || 0;
+      var why = c === 4 ? n + ' is a format this browser will not play — MP4 (H.264) and WebM always work'
+              : c === 3 ? n + ' is damaged part-way in — the download may have been cut short'
+              : c === 2 ? 'Lost hold of ' + n + ' — if it is in OneDrive or on a drive that slept, open it once in Explorer and drop it again'
+              :           'Could not read ' + n;
       disposeVideo(); updateVideoPanel(); render();
-      toast('Could not read ' + n + ' — try MP4 (H.264) or WebM');
+      toast(why);
     }, { once: true });
 
     vid.src = vidURL;
@@ -2516,6 +2524,34 @@
     return out;
   }
 
+  // Verify the bytes are really there, swapping in the drag's own copy when
+  // they are not. Returns only the files that can actually be read.
+  var lostReported = false;
+  async function readableOnly(files, plain) {
+    var ok = [], lost = [];
+    lostReported = false;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (await canRead(f)) { ok.push(f); continue; }
+      var alt = null;
+      for (var j = 0; j < (plain || []).length; j++) {
+        if (plain[j].name === f.name) { alt = plain[j]; break; }
+      }
+      if (alt && await canRead(alt)) ok.push(alt);
+      else lost.push(f.name);
+    }
+    if (lost.length) {
+      lostReported = true;
+      toast(lost.length === 1
+        ? 'Could not read ' + shortName(lost[0]) + ' — if it lives in OneDrive, open it once in Explorer so Windows downloads it'
+        : lost.length + ' files would not open — if they live in OneDrive, open them once in Explorer first');
+    }
+    return ok;
+  }
+  async function canRead(f) {
+    try { await f.slice(0, 1).arrayBuffer(); return true; } catch (x) { return false; }
+  }
+
   async function takeDrop(jobs, plain) {
     var files = [], folder = null, loose = 0;
     var handles = [];
@@ -2532,6 +2568,19 @@
     }
     if (!files.length) {                       // older browser, or handles refused
       files = plain.filter(isVideoFile); loose = files.length;
+    }
+    // A handle can hand back a File whose BYTES still will not come: a
+    // OneDrive file that is online-only, one that moved since the drag, one
+    // the scanner has locked. Nothing fails until the video element tries to
+    // decode it, and then the only clue is "could not read" on a file that is
+    // perfectly good. Touch one byte of each now, and where that fails take
+    // the plain copy the drag carries alongside the handle.
+    files = await readableOnly(files, plain);
+    // readableOnly has already named the files and said what to do about
+    // them; a vaguer line after it would only paint over the useful one.
+    if (!files.length) {
+      if (!lostReported) toast('Windows would not hand those files over — see File ▸ Open video');
+      return;
     }
     if (!files.length) { toast('Nothing to open there — drop video files or a folder of them'); return; }
     var note = '';
