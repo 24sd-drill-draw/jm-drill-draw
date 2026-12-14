@@ -535,7 +535,7 @@ const TOOLS=[
   {k:'ring',   n:'Ring',   svg:'<ellipse cx="12" cy="13" rx="9" ry="5" fill="none" stroke="var(--accent)" stroke-width="2.6"/>'},
   {k:'cover',  n:'Cover',  svg:'<ellipse cx="6" cy="16.5" rx="4.6" ry="3.4" fill="none" stroke="var(--accent)" stroke-width="2"/><ellipse cx="18" cy="7.5" rx="4.6" ry="3.4" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M9.4 14.2l4 -3" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="2.4 2"/><path d="M12 13.4l2.6-2 .4 2.6" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'},
   {k:'web',    n:'Web',    svg:'<path d="M12 3L4 10l3 10h10l3-10zM12 3l-5 17M12 3l5 17M4 10h16M4 10l13 10M20 10L7 20" fill="none" stroke="var(--accent)" stroke-width="1.1"/>'},
-  {k:'bar',    n:'Bar',    svg:'<path d="M4 12h16" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>'},
+  {k:'bar',    n:'Line',   svg:'<path d="M4 12h16" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round"/>'},
   {k:'pen',    n:'Pen',    svg:'<path d="M4 20l3-1L19 7l-2-2L5 17z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'},
   {k:'text',   n:'Text',   svg:'<path d="M5 5h14M12 5v14M9 19h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'},
   {k:'pan',    n:'Pan',    svg:'<path d="M12 3v8M8 7l4-4 4 4M5 12h14M9 16l3 4 3-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'},
@@ -3484,7 +3484,7 @@ function updateHint(){
     cover:'Circle a player, then circle who they cover — a line joins the two',
     skate:'Draw the route you want them to take', arrow:'Point at what you want them to see',
     pen:'Freehand — circle, underline, scribble on the play',
-    bar:'Drag a straight bar — a gap to close, a lane to seal',
+    bar:'Drag a straight line — any length, from where you start to where you let go',
     web:'Click each player, then double-click to close the web',
     text:'Click anywhere on the frame to drop a note',
     erase:'Click a mark to delete it' };
@@ -3494,7 +3494,7 @@ function updateHint(){
     pass:'Click to start a pass — click again to add a redirect/bump — double-click or Enter to finish. Draw as many passes as needed.', shot:'Draw a shot from the puck',
     arrow:'Draw a straight arrow (diagram only)', pen:'Freehand draw (diagram only)',
     text:'Click anywhere, on or off the ice, to drop a label; double-click a label to edit',
-    ring:'Drag a box around what you want circled', bar:'Drag a straight bar',
+    ring:'Drag a box around what you want circled', bar:'Drag a straight line',
     cover:'Circle a player, then circle who they cover — a line joins the two',
     web:'Click each player, then double-click to close the web',
     pan:'Drag to move the view', erase:'Click a piece or path to delete it' };

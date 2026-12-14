@@ -128,7 +128,7 @@
     web: 'Click each player (or each corner of a space), then Enter to close it. Joins every point to every other with hairlines over a faint blanket. <b>Dense mesh = bunched up. Sparse = space available.</b> Red for a problem, green for a chance.',
     cover: 'Circle one player, then circle who they cover — a thin line joins the two and follows them if you move either ring. Click a ring you already drew to link that one instead. <b>Esc</b> cancels a half-made pair.',
     ring: 'Drag a box to drop a hollow ring. Wide and short gives the flattened ellipse that sits right on the ice — put it under a player or on open space.',
-    bar: 'Drag a short, thick straight segment. No arrowhead — for marking a gap, a line, or where someone stopped.',
+    bar: 'Drag a straight line — always straight, however you move the mouse. No arrowhead. Thickness, colour and solid/dashed/dotted come from the panel on the left.',
     pen: 'Freehand draw anywhere — the fat lasso for circling an area of the ice.',
     text: 'Click anywhere — on or off the ice — to drop a label. Double-click a label to edit it.',
     pan: 'Drag to move the view around. Scroll or use the zoom buttons to change scale.',
@@ -577,7 +577,7 @@
   function isMotion(p) { return !!(p.motion || p.owner); }
 
   var TYPE_LABEL = {
-    ring: 'Ring', link: 'Cover', web: 'Web', bar: 'Bar', pen: 'Freehand', arrow: 'Arrow',
+    ring: 'Ring', link: 'Cover', web: 'Web', bar: 'Line', pen: 'Freehand', arrow: 'Arrow',
     pass: 'Pass', shot: 'Shot', skate: 'Skate', skateback: 'Puck carry',
     skaterev: 'Backwards', text: 'Text'
   };
@@ -3888,10 +3888,8 @@
   // Line style: solid, dashed, dotted.
   //
   // The engine already knows how to dash - the Pass tool paints round dots
-  // that way - but nothing exposed it, and the plain line was buried under
-  // the name "Bar", which says nothing about what it draws. Both fixed here,
-  // in Film Room's own file: the shared drawing engine is untouched, so the
-  // drill board is exactly as it was.
+  // that way - but nothing exposed it. The tool itself was renamed Line in
+  // the engine; only the dashing lives here.
   // ---------------------------------------------------------
   var DASHABLE = { bar: 1, pen: 1 };
   var lineDash = '';                       // '', 'dash' or 'dot'
@@ -3912,6 +3910,12 @@
       kind = p.dash || (p === liveDrawing() ? lineDash : '');
     }
     if (kind) { ctx.lineCap = 'round'; ctx.setLineDash(dashFor(kind)); }
+    // Preview a line straight while it is being dragged, the same as it will
+    // end up. Watching a curve follow the mouse and then snap says the tool
+    // is doing something other than what it says.
+    if (p && p.type === 'bar' && scr && scr.length > 2) {
+      arguments[1] = [scr[0], scr[scr.length - 1]];
+    }
     _paintMark.apply(this, arguments);
     if (kind) ctx.setLineDash([]);
   };
@@ -3962,48 +3966,31 @@
     var from = drawnFrom; drawnFrom = -1;
     setTimeout(function () { stampNewLines(from); }, 0);
   });
+  // The engine keeps every point of the drag and only collapses it to a
+  // straight segment when the drag happened to stay within 3 units of one -
+  // sensible for Arrow, wrong for a tool called LINE. Trace the boards with
+  // it and you got the tracing. A line is now always start to end.
+  function straightenNewLines(from) {
+    for (var i = from; i < paths.length; i++) {
+      var q = paths[i];
+      if (q.type === 'bar' && q.pts && q.pts.length > 2) {
+        q.pts = [q.pts[0], q.pts[q.pts.length - 1]];
+        if (q.anchors && q.anchors.length > 2) q.anchors = [q.anchors[0], q.anchors[q.anchors.length - 1]];
+        lastSig = '';
+      }
+    }
+  }
+
   function stampNewLines(from) {
-    if (!lineDash || from < 0 || from >= paths.length) return;
+    if (from < 0 || from >= paths.length) return;
+    straightenNewLines(from);
+    if (!lineDash) return;
     var n = 0;
     for (var i = from; i < paths.length; i++) {
       var q = paths[i];
       if (DASHABLE[q.type] && q.dash === undefined) { q.dash = lineDash; n++; }
     }
     if (n) { lastSig = ''; render(); autosaveSoon(); }
-  }
-  // Bar is a plain straight line with no head; "Bar" does not say that to
-  // anyone. Relabelled for Film Room only - the drill board keeps its name.
-  function relabelLineTool() {
-    var b = document.querySelector('.tool[data-k="bar"], #tool_bar, [data-tool="bar"]');
-    if (!b) {
-      var all = document.querySelectorAll('button');
-      for (var i = 0; i < all.length; i++) {
-        if (all[i].textContent.trim().toUpperCase() === 'BAR') { b = all[i]; break; }
-      }
-    }
-    if (!b) return;
-    // The label is a bare text node sitting after the icon, not wrapped in
-    // anything, so walk to it rather than guessing at a selector.
-    (function swap(node) {
-      for (var i = 0; i < node.childNodes.length; i++) {
-        var n = node.childNodes[i];
-        if (n.nodeType === 3 && n.nodeValue.trim().toUpperCase() === 'BAR') {
-          n.nodeValue = n.nodeValue.replace(/BAR/i, 'LINE');
-          return true;
-        }
-        if (n.nodeType === 1 && n.tagName.toLowerCase() !== 'svg' && swap(n)) return true;
-      }
-      return false;
-    })(b);
-    b.title = 'A plain straight line - no arrowhead. Thickness, colour and ' +
-              'solid/dashed/dotted all come from the panel on the left';
-  }
-  relabelLineTool();
-  // The rail is rebuilt when the tool changes, which would put "Bar" back.
-  if (window.MutationObserver) {
-    var rail = document.querySelector('#tools') || document.body;
-    new MutationObserver(function () { relabelLineTool(); })
-      .observe(rail, { childList: true, subtree: true });
   }
   paintLineStyle();
 
