@@ -3884,6 +3884,129 @@
     autosaveSoon();
   });
 
+  // ---------------------------------------------------------
+  // Line style: solid, dashed, dotted.
+  //
+  // The engine already knows how to dash - the Pass tool paints round dots
+  // that way - but nothing exposed it, and the plain line was buried under
+  // the name "Bar", which says nothing about what it draws. Both fixed here,
+  // in Film Room's own file: the shared drawing engine is untouched, so the
+  // drill board is exactly as it was.
+  // ---------------------------------------------------------
+  var DASHABLE = { bar: 1, pen: 1 };
+  var lineDash = '';                       // '', 'dash' or 'dot'
+
+  // The same width the engine is about to choose for itself, so the gaps stay
+  // in proportion at every zoom and every weight.
+  function dashFor(kind) {
+    var w = Math.max(1.2, 0.4 * cam.s * _wmul);
+    return kind === 'dot' ? [0, w * 2.2] : [w * 3.2, w * 2.6];
+  }
+  var _paintMark = paintMark;
+  paintMark = function (p, scr, col) {
+    var kind = null;
+    if (p && DASHABLE[p.type]) {
+      // The line being dragged right now is not in paths yet and carries no
+      // style of its own. Show it in the chosen one anyway - drawing a solid
+      // line that turns dashed the moment you let go is unnerving.
+      kind = p.dash || (p === liveDrawing() ? lineDash : '');
+    }
+    if (kind) { ctx.lineCap = 'round'; ctx.setLineDash(dashFor(kind)); }
+    _paintMark.apply(this, arguments);
+    if (kind) ctx.setLineDash([]);
+  };
+  function liveDrawing() {
+    try { return drawing || null; } catch (e) { return null; }
+  }
+
+  function paintLineStyle() {
+    var box = $('lineStyle'); if (!box) return;
+    [].slice.call(box.querySelectorAll('button')).forEach(function (b) {
+      b.classList.toggle('on', (b.dataset.dash || '') === lineDash);
+    });
+  }
+  $('lineStyle') && $('lineStyle').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    lineDash = b.dataset.dash || '';
+    paintLineStyle();
+    // With a line already selected, change THAT line - picking a style and
+    // watching nothing happen is how a control gets written off as broken.
+    // Only while the Select tool is up, though: a line stays selected right
+    // after you draw it, so with a drawing tool in hand this would keep
+    // re-styling the line you just finished instead of setting up the next.
+    var hit = (tool === 'select') ? selectedDashable() : null;
+    if (hit) {
+      pushUndo();
+      if (lineDash) hit.dash = lineDash; else delete hit.dash;
+      lastSig = ''; render(); autosaveSoon();
+      toast('That line is now ' + (lineDash || 'solid'));
+    } else {
+      toast('The next line will be ' + (lineDash || 'solid'));
+    }
+  });
+  function selectedDashable() {
+    if (!sel || sel.kind !== 'path') return null;
+    for (var i = 0; i < paths.length; i++) {
+      if (paths[i].id === sel.id && DASHABLE[paths[i].type]) return paths[i];
+    }
+    return null;
+  }
+
+  // Stamp the chosen style onto the line that was just drawn - and ONLY that
+  // one. Stamping every line that had no style yet meant picking Dashed went
+  // back and re-dashed the solid lines already on the ice.
+  var drawnFrom = -1;
+  window.addEventListener('pointerdown', function () { drawnFrom = paths.length; }, true);
+  window.addEventListener('pointerup', function () {
+    var from = drawnFrom; drawnFrom = -1;
+    setTimeout(function () { stampNewLines(from); }, 0);
+  });
+  function stampNewLines(from) {
+    if (!lineDash || from < 0 || from >= paths.length) return;
+    var n = 0;
+    for (var i = from; i < paths.length; i++) {
+      var q = paths[i];
+      if (DASHABLE[q.type] && q.dash === undefined) { q.dash = lineDash; n++; }
+    }
+    if (n) { lastSig = ''; render(); autosaveSoon(); }
+  }
+  // Bar is a plain straight line with no head; "Bar" does not say that to
+  // anyone. Relabelled for Film Room only - the drill board keeps its name.
+  function relabelLineTool() {
+    var b = document.querySelector('.tool[data-k="bar"], #tool_bar, [data-tool="bar"]');
+    if (!b) {
+      var all = document.querySelectorAll('button');
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].textContent.trim().toUpperCase() === 'BAR') { b = all[i]; break; }
+      }
+    }
+    if (!b) return;
+    // The label is a bare text node sitting after the icon, not wrapped in
+    // anything, so walk to it rather than guessing at a selector.
+    (function swap(node) {
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var n = node.childNodes[i];
+        if (n.nodeType === 3 && n.nodeValue.trim().toUpperCase() === 'BAR') {
+          n.nodeValue = n.nodeValue.replace(/BAR/i, 'LINE');
+          return true;
+        }
+        if (n.nodeType === 1 && n.tagName.toLowerCase() !== 'svg' && swap(n)) return true;
+      }
+      return false;
+    })(b);
+    b.title = 'A plain straight line - no arrowhead. Thickness, colour and ' +
+              'solid/dashed/dotted all come from the panel on the left';
+  }
+  relabelLineTool();
+  // The rail is rebuilt when the tool changes, which would put "Bar" back.
+  if (window.MutationObserver) {
+    var rail = document.querySelector('#tools') || document.body;
+    new MutationObserver(function () { relabelLineTool(); })
+      .observe(rail, { childList: true, subtree: true });
+  }
+  paintLineStyle();
+
   var _render = render;
   render = function () {
     if (!playing && !pressed && !exporting && !breakUntil && !isSeeking()) {

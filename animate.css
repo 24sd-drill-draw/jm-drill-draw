@@ -626,3 +626,7 @@ body.kd-dropping .kd-dropzone{display:flex}
 .kd-emojipop .kd-emojisay{width:100%;height:32px;font-size:12.5px;font-weight:700;color:var(--ink);
   background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
 .kd-emojipop .kd-emojisay:hover{background:var(--panel2);border-color:var(--accent)}
+
+/* Solid / Dashed / Dotted picker */
+.kd-linestyle{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.kd-linestyle button{height:26px;font-size:11px;font-weight:700;letter-spacing:.02em}

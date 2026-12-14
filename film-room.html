@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Film Room</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230E1013'/><path d='M32 26v48l38-24z' fill='%23B9E60C'/></svg>">
-<link rel="stylesheet" href="animate.css?v=c0749db-202612121025">
+<link rel="stylesheet" href="animate.css?v=ef88ae1-202612141020">
 
 <div class="kd-app">
 
@@ -147,6 +147,13 @@
         <div class="kd-wrow">
           <input type="range" id="markWeight" min="0.3" max="4" step="0.1" value="0.7" title="Thickness of the next mark. Left is thinner">
           <span class="kd-wpreview"><i id="markWPrev"></i></span>
+        </div>
+
+        <div class="kd-lbl">Line style</div>
+        <div class="kd-modes kd-linestyle" id="lineStyle" title="Applies to the Line and Pen tools. Pick one and the next line you draw uses it; with a line selected it changes that line">
+          <button type="button" data-dash="" class="on" title="An unbroken line">Solid</button>
+          <button type="button" data-dash="dash" title="A dashed line">Dashed</button>
+          <button type="button" data-dash="dot" title="A dotted line">Dotted</button>
         </div>
 
         <div class="kd-lbl">Opacity</div>
@@ -500,8 +507,8 @@
 <script src="vendor-mp4box.js"></script>
 <script src="vendor-mp4muxer.js"></script>
 <script src="repack.js"></script>
-<script src="app.js?v=c0749db-202612121025"></script>
-<script src="animate-ui.js?v=c0749db-202612121025"></script>
+<script src="app.js?v=ef88ae1-202612141020"></script>
+<script src="animate-ui.js?v=ef88ae1-202612141020"></script>
 <script>
   // Offline copy (sw.js): online nothing changes; offline this page still opens.
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () { });
