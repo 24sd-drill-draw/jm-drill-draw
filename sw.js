@@ -9,7 +9,7 @@
 // browser's own storage and never went over the network. Video is never
 // stored: clips are opened from disk and are not requests this worker sees.
 
-var CACHE = 'jmdd-offline-v6';
+var CACHE = 'jmdd-offline-v7';
 var CORE = [
   './', 'index.html', 'film-room.html', 'rink-lab.html',
   'app.js', 'animate-ui.js', 'animate.css', 'style.css', 'vendor-mp4box.js', 'vendor-mp4muxer.js', 'repack.js',
@@ -53,6 +53,19 @@ self.addEventListener('fetch', function (e) {
       });
     }
     var timer = setTimeout(fromCache, WAIT_MS);
+    // And a hard stop. fromCache only answers if there IS a saved copy, so a
+    // file the worker has never seen - a picture added since you last had
+    // internet - had nothing to fall back on, and if the network then never
+    // answered either (rink wifi that connects but never replies) this promise
+    // was never settled. respondWith on a promise that never settles means the
+    // request hangs for good: that is a picture mark stuck as a grey box with
+    // no error to react to. Answer with a failure instead, so the page can.
+    var hardStop = setTimeout(function () {
+      if (done) return;
+      done = true;
+      resolve(new Response('No answer from the network, and no saved copy.',
+        { status: 504, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }));
+    }, WAIT_MS * 5);
     // 'no-cache' asks the SERVER every time rather than letting the browser
     // answer from its own ten-minute copy. Without it a push could be live and
     // the plain address still served yesterday's page: ?fresh=… worked, the
@@ -60,7 +73,7 @@ self.addEventListener('fetch', function (e) {
     var live;
     try { live = new Request(req, { cache: 'no-cache' }); } catch (e) { live = req; }
     fetch(live).then(function (res) {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(hardStop);
       if (res && res.ok && res.type === 'basic') {
         var copy = res.clone();
         // saved under the plain address so a new ?v= stamp replaces the old copy
@@ -69,7 +82,7 @@ self.addEventListener('fetch', function (e) {
       }
       if (!done) { done = true; resolve(res); }
     }).catch(function () {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(hardStop);
       caches.match(req, { ignoreSearch: true }).then(function (hit) {
         if (done) return;
         done = true;
