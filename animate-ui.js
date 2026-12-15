@@ -1157,8 +1157,14 @@
   // Phrases he says on the bench often enough to want them one click away.
   // Add to this list and they turn up in the picker; nothing else to change.
   var SAYINGS = ['Handle it'];
-  var KRAKEN_SRC = 'images/logo-krakenS.png';
-  var krakenImg = new Image(); krakenImg.src = KRAKEN_SRC;
+  // Pictures that drop like a glyph does. _src is the file's path, not a data
+  // URL: the autosave lives in localStorage and a PNG baked into every save
+  // would fill it. These are in the offline cache, so they work on a plane.
+  var IMAGE_MARKS = [
+    { src: 'images/logo-krakenS.png', name: 'the Kraken S', label: 'Kraken S', size: 1.1 },
+    { src: 'images/muffin.png',       name: 'a muffin',     label: 'Muffin',   size: 1.1 }
+  ];
+  IMAGE_MARKS.forEach(function (m) { var i = new Image(); i.src = m.src; m.img = i; });
 
   var armed = null;              // {kind:'emoji', v} | {kind:'image', src, name}
 
@@ -1186,9 +1192,12 @@
           s.replace(/"/g, '&quot;') + '" title="Drop &quot;' + s.replace(/"/g, '&quot;') +
           '&quot; on the play">' + s.replace(/[<>&]/g, '') + '</button>';
       }).join('');
-      h += '<div class="kd-emojiHd">Crest</div>' +
-           '<button type="button" class="kd-emojikr" data-img="' + KRAKEN_SRC +
-           '" title="Drop the Kraken S on the play"><img src="' + KRAKEN_SRC + '" alt="">Kraken S</button>';
+      h += '<div class="kd-emojiHd">Pictures</div>';
+      h += IMAGE_MARKS.map(function (m) {
+        return '<button type="button" class="kd-emojikr" data-img="' + m.src +
+          '" title="Drop ' + m.name + ' on the play">' +
+          '<img src="' + m.src + '" alt="">' + m.label + '</button>';
+      }).join('');
       h += '<button type="button" class="kd-emojioff" data-e="">Stop</button>';
       pop.innerHTML = h;
     }
@@ -1232,7 +1241,11 @@
   $('kdEmojiPop').addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b) return;
-    if (b.dataset.img) { armEmoji({ kind: 'image', src: b.dataset.img, name: 'the Kraken S' }); return; }
+    if (b.dataset.img) {
+      var m = IMAGE_MARKS.filter(function (x) { return x.src === b.dataset.img; })[0];
+      if (m) armEmoji({ kind: 'image', src: m.src, name: m.name, size: m.size });
+      return;
+    }
     if (b.dataset.say) { armEmoji({ kind: 'say', v: b.dataset.say, name: '"' + b.dataset.say + '"' }); return; }
     armEmoji(b.dataset.e ? { kind: 'emoji', v: b.dataset.e } : null);
   });
@@ -1251,7 +1264,7 @@
       // A crest is a picture piece. _src is the path, so the autosave stays
       // small and the file comes back from the offline cache on a plane.
       var im = new Image(); im.src = armed.src;
-      p = { id: id(), type: 'image', x: w[0], y: w[1], size: 1.1, rot: 0,
+      p = { id: id(), type: 'image', x: w[0], y: w[1], size: armed.size || 1.1, rot: 0,
             color: null, num: '', label: '', img: im, _src: armed.src };
     } else {
       // A glyph wants to be big; a phrase at that size covers the play.
