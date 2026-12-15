@@ -3863,6 +3863,60 @@
   // The Size slider in the panel still does the same job for a fine nudge.
   // ---------------------------------------------------------
 
+
+  // ---- colouring an emoji mark ---------------------------------------------
+  // A colour emoji is painted by the FONT, which ignores fillStyle - so the
+  // colour swatches did nothing to an emoji mark and Josh got a purple plus he
+  // could not turn blue. Nothing in our code to fix: the glyph has to be
+  // redrawn as a silhouette in the chosen colour.
+  //
+  // Only when he has actually picked a colour. Left at the default an emoji
+  // keeps its own colours, so a face stays a face instead of a blob.
+  var EMOJI_DEFAULT = '#11181f';
+  var _tintCache = {}, _tintKeys = [];
+
+  function wantsTint(p) {
+    return !!(p && p.emoji && p.color &&
+              String(p.color).toLowerCase() !== EMOJI_DEFAULT);
+  }
+
+  function glyphIn(text, fs, colour, w, h) {
+    var cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    var g = cv.getContext('2d');
+    g.font = '700 ' + fs + 'px Inter,system-ui,sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2);
+    g.globalCompositeOperation = 'source-in';   // keep the glyph's shape, swap its paint
+    g.fillStyle = colour;
+    g.fillRect(0, 0, w, h);
+    return cv;
+  }
+
+  function tintGlyph(text, fs, colour) {
+    fs = Math.max(7, Math.round(fs));
+    var key = text + '|' + fs + '|' + colour;
+    if (_tintCache[key]) return _tintCache[key];
+    var pad = Math.ceil(fs * 0.5);
+    var w = Math.ceil(fs * 1.7) + pad * 2, h = w;
+    var fill = glyphIn(text, fs, colour, w, h);
+    var rimCol = needsRim(colour) ? 'rgba(8,16,24,.9)' : 'rgba(255,255,255,.95)';
+    var rim = glyphIn(text, fs, rimCol, w, h);
+    var out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    var o = out.getContext('2d');
+    var r = Math.max(1.5, fs * 0.07);
+    for (var a = 0; a < 8; a++) {
+      o.drawImage(rim, Math.cos(a * Math.PI / 4) * r, Math.sin(a * Math.PI / 4) * r);
+    }
+    o.drawImage(fill, 0, 0);
+    var made = { cv: out, w: w, h: h };
+    _tintCache[key] = made;
+    _tintKeys.push(key);
+    if (_tintKeys.length > 160) { delete _tintCache[_tintKeys.shift()]; }
+    return made;
+  }
+
   // ---- picture marks never show as a grey box -------------------------------
   // app.js draws a dark placeholder for an image piece whose file has not
   // arrived. That is a debug artefact, not something Josh should ever see, and
@@ -3874,6 +3928,18 @@
 
   var _drawPieceShape = drawPieceShape;
   drawPieceShape = function (c, p, scale, thumb) {
+    if (p && p.type === 'text' && wantsTint(p)) {
+      var fs = Math.max(7, (p.size || 1) * (rinkConfig === 'video' ? 3 : 5) * scale);
+      var g = tintGlyph(String(p.text || ''), fs, p.color);
+      c.save();
+      if (p.rot) c.rotate(p.rot * Math.PI / 180);
+      c.drawImage(g.cv, -g.w / 2, -g.h / 2);
+      c.restore();
+      // app.js sets these from measureText; the resize dot and the hit box read
+      // them, so they have to keep meaning the same thing.
+      p._wft = (fs * 1.1) / scale; p._hft = (fs * 1.2) / scale;
+      return;
+    }
     if (p && p.type === 'image') {
       var im = p.img;
       var usable = im && im.complete && im.naturalWidth > 0;
