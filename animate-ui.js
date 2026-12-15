@@ -1162,7 +1162,9 @@
   // would fill it. These are in the offline cache, so they work on a plane.
   var IMAGE_MARKS = [
     { src: 'images/logo-krakenS.png', name: 'the Kraken S', label: 'Kraken S', size: 1.1 },
-    { src: 'images/muffin.png',       name: 'a muffin',     label: 'Muffin',   size: 1.1 }
+    { src: 'images/muffin.png',       name: 'a muffin',     label: 'Muffin',   size: 1.1 },
+    { src: 'images/apple-pie.png',    name: 'apple pie',    label: 'Apple pie', size: 1.1 },
+    { src: 'images/stop-sign.png',    name: 'a stop sign',  label: 'STOP',     size: 1.0 }
   ];
   IMAGE_MARKS.forEach(function (m) { var i = new Image(); i.src = m.src; m.img = i; });
 
