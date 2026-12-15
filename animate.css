@@ -627,6 +627,9 @@ body.kd-dropping .kd-dropzone{display:flex}
   background:var(--panel);border:1px solid var(--line);border-radius:7px;cursor:pointer}
 .kd-emojipop .kd-emojisay:hover{background:var(--panel2);border-color:var(--accent)}
 
-/* Solid / Dashed / Dotted picker */
-.kd-linestyle{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
-.kd-linestyle button{height:26px;font-size:11px;font-weight:700;letter-spacing:.02em}
+/* Line style list - a preview of the line beside its name, like Word's */
+.kd-stylelist{display:grid;grid-template-columns:1fr;gap:3px}
+.kd-stylelist button{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px;
+  font-size:11px;font-weight:700;letter-spacing:.02em;text-align:left}
+.kd-stylelist button svg{width:46px;height:12px;flex:0 0 auto;color:currentColor}
+.kd-stylelist button span{white-space:nowrap}

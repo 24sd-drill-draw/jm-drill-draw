@@ -523,6 +523,10 @@
   updateInspector = function () {
     _updateInspector.apply(this, arguments);
     try { syncPanelToSelection(); } catch (e) { }
+    // One wrapper only. A second `var _updateInspector` would be the SAME
+    // hoisted variable, so the first wrapper would end up calling the second
+    // and the two would recurse until the stack gave out.
+    try { addStyleToInspector(); } catch (e) { }
   };
 
   // ---------------------------------------------------------
@@ -3832,6 +3836,84 @@
   function sizeLimits(p) {
     return p.type === 'image' ? [1, 30] : [0.4, 6];
   }
+  // A selected line gets a grab dot at each end. Shortening a line meant
+  // deleting it and drawing it again, which is a lot of work to move one end
+  // thirty pixels.
+  // Every shape that is a route or a stroke gets end grabs. Ring, Web and
+  // Cover are left out: their points are generated from a box or a pairing,
+  // so moving one would not mean anything - they have their own handles.
+  var NO_ENDS = { ring: 1, web: 1, link: 1, cover: 1 };
+  function endPath() {
+    if (!sel || sel.kind !== 'path') return null;
+    for (var i = 0; i < paths.length; i++) {
+      var q = paths[i];
+      if (q.id !== sel.id) continue;
+      if (NO_ENDS[q.type]) return null;
+      // A curved skate route is driven by its anchors; the drawn points are
+      // just the smoothed result, so the anchors are what has to move.
+      var list = (q.anchors && q.anchors.length >= 2) ? q.anchors : q.pts;
+      return (list && list.length >= 2) ? q : null;
+    }
+    return null;
+  }
+  function endList(q) {
+    return (q.anchors && q.anchors.length >= 2) ? q.anchors : q.pts;
+  }
+  function endXY(q, which) {
+    var L = endList(q), pt = which ? L[L.length - 1] : L[0];
+    return W2S(pt.x, pt.y);
+  }
+  function drawEndHandles() {
+    if (exporting || playing || reelPreview || breakUntil) return;
+    var q = endPath(); if (!q) return;
+    var c = cv.getContext('2d');
+    c.save();
+    for (var i = 0; i < 2; i++) {
+      var h = endXY(q, i);
+      c.beginPath(); c.arc(h[0], h[1], HANDLE_R, 0, 6.2832);
+      c.fillStyle = '#B9E60C';
+      c.strokeStyle = 'rgba(8,16,24,.85)'; c.lineWidth = 2;
+      c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+  function onEndHandle(e) {
+    var q = endPath(); if (!q || exporting || playing) return null;
+    var m = drawnXY(e.offsetX, e.offsetY);
+    for (var i = 0; i < 2; i++) {
+      var h = endXY(q, i);
+      if (Math.hypot(m[0] - h[0], m[1] - h[1]) <= HANDLE_R + 5) return { q: q, i: i };
+    }
+    return null;
+  }
+  var dragEnd = null;
+  document.addEventListener('pointerdown', function (e) {
+    if (armed || e.button !== 0 || e.target !== cv) return;
+    var hit = onEndHandle(e); if (!hit) return;
+    e.preventDefault(); e.stopPropagation();
+    pushUndo();
+    dragEnd = hit;
+    try { cv.setPointerCapture(e.pointerId); } catch (x) { }
+  }, true);
+  window.addEventListener('pointermove', function (e) {
+    if (!dragEnd) return;
+    var r = cv.getBoundingClientRect();
+    var m = drawnXY(e.clientX - r.left, e.clientY - r.top);
+    var w = S2W(m[0], m[1]);
+    var q = dragEnd.q, L = endList(q);
+    var at = dragEnd.i ? L.length - 1 : 0;
+    L[at] = { x: w[0], y: w[1] };
+    // A straight line is only ever its two ends, so keep the drawn points in
+    // step when the anchors are what moved.
+    if (L !== q.pts && q.pts && q.pts.length === L.length) q.pts[at] = { x: w[0], y: w[1] };
+    else if (L !== q.pts && q.type === 'bar') q.pts = [L[0], L[L.length - 1]];
+    lastSig = ''; render();
+  });
+  window.addEventListener('pointerup', function () {
+    if (!dragEnd) return;
+    dragEnd = null; autosaveSoon();
+  });
+
   function drawSizeHandle() {
     // Never while the recorder is running: this is editing furniture, and it
     // would be burned into the video the players watch.
@@ -3866,7 +3948,9 @@
   window.addEventListener('pointermove', function (e) {
     if (!sizing) {
       // let the pointer say the dot is grabbable before it is grabbed
-      if (e.target === cv && !armed) cv.style.cursor = onHandle(e) ? 'nwse-resize' : '';
+      if (e.target === cv && !armed) {
+        cv.style.cursor = onHandle(e) ? 'nwse-resize' : (onEndHandle(e) ? 'move' : '');
+      }
       return;
     }
     var r = cv.getBoundingClientRect();
@@ -3892,7 +3976,29 @@
   // the engine; only the dashing lives here.
   // ---------------------------------------------------------
   var DASHABLE = { bar: 1, pen: 1 };
-  var lineDash = '';                       // '', 'dash' or 'dot'
+  var lineDash = '';     // '', 'dash', 'dot', 'double' or 'wavy'
+
+  // The five the engine can actually draw. Thin and thick are not here on
+  // purpose: that is the Weight slider sitting directly above, and a second
+  // way to set the same thing is how you end up with two that disagree.
+  var LINE_STYLES = [
+    { k: '',       n: 'Solid',  svg: 'M2 6h56' },
+    { k: 'dash',   n: 'Dashed', svg: 'M2 6h56', da: '9 6' },
+    { k: 'dot',    n: 'Dotted', svg: 'M2 6h56', da: '0 7', cap: 'round' },
+    { k: 'double', n: 'Double', svg: 'M2 3.4h56M2 8.6h56' },
+    { k: 'wavy',   n: 'Wavy',   svg: 'M2 6q3.5-4 7 0t7 0t7 0t7 0t7 0t7 0t7 0t7 0' }
+  ];
+  function styleListHTML(cur) {
+    return LINE_STYLES.map(function (st) {
+      return '<button type="button" data-dash="' + st.k + '"' +
+        (st.k === cur ? ' class="on"' : '') + ' title="' + st.n + ' line">' +
+        '<svg viewBox="0 0 60 12" aria-hidden="true"><path d="' + st.svg +
+        '" fill="none" stroke="currentColor" stroke-width="2"' +
+        (st.da ? ' stroke-dasharray="' + st.da + '"' : '') +
+        (st.cap ? ' stroke-linecap="' + st.cap + '"' : '') + '/></svg>' +
+        '<span>' + st.n + '</span></button>';
+    }).join('');
+  }
 
   // The same width the engine is about to choose for itself, so the gaps stay
   // in proportion at every zoom and every weight.
@@ -3900,23 +4006,56 @@
     var w = Math.max(1.2, 0.4 * cam.s * _wmul);
     return kind === 'dot' ? [0, w * 2.2] : [w * 3.2, w * 2.6];
   }
+  // Double and wavy are drawn by RESHAPING the points and handing them back
+  // to the engine, rather than painting them here: that way the dark rim, the
+  // opacity, the weight and the selection glow all keep working untouched.
+  function perpOffset(scr, d) {
+    if (!scr || scr.length < 2) return scr;
+    var out = [];
+    for (var i = 0; i < scr.length; i++) {
+      var a = scr[Math.max(0, i - 1)], b = scr[Math.min(scr.length - 1, i + 1)];
+      var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      out.push([scr[i][0] - dy / L * d, scr[i][1] + dx / L * d]);
+    }
+    return out;
+  }
+  function wavify(scr) {
+    if (!scr || scr.length < 2) return scr;
+    var amp = Math.max(2.5, 0.9 * cam.s), wl = Math.max(9, 3 * cam.s);
+    var out = [], run = 0;
+    for (var i = 1; i < scr.length; i++) {
+      var a = scr[i - 1], b = scr[i];
+      var dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+      var nx = -dy / L, ny = dx / L;
+      var steps = Math.max(2, Math.round(L / 2));
+      for (var k = (i === 1 ? 0 : 1); k <= steps; k++) {
+        var t = k / steps, d = run + L * t;
+        // ends sit flat on the line so it still starts and stops where you put it
+        var ease = Math.min(1, Math.min(d, (run + L) - d) / Math.max(1, wl * 0.5));
+        var off = Math.sin(d / wl * Math.PI * 2) * amp * ease;
+        out.push([a[0] + dx * t + nx * off, a[1] + dy * t + ny * off]);
+      }
+      run += L;
+    }
+    return out;
+  }
+
   var _paintMark = paintMark;
   paintMark = function (p, scr, col) {
-    var kind = null;
-    if (p && DASHABLE[p.type]) {
-      // The line being dragged right now is not in paths yet and carries no
-      // style of its own. Show it in the chosen one anyway - drawing a solid
-      // line that turns dashed the moment you let go is unnerving.
-      kind = p.dash || (p === liveDrawing() ? lineDash : '');
+    var kind = (p && DASHABLE[p.type])
+      ? (p.dash || (p === liveDrawing() ? lineDash : '')) : '';
+    // A line is always straight, whatever the drag did.
+    if (p && p.type === 'bar' && scr && scr.length > 2) scr = [scr[0], scr[scr.length - 1]];
+
+    if (kind === 'wavy') { _paintMark.call(this, p, wavify(scr), col); return; }
+    if (kind === 'double') {
+      var gap = Math.max(1.5, 0.4 * cam.s * _wmul) * 1.25;
+      _paintMark.call(this, p, perpOffset(scr, gap), col);
+      _paintMark.call(this, p, perpOffset(scr, -gap), col);
+      return;
     }
     if (kind) { ctx.lineCap = 'round'; ctx.setLineDash(dashFor(kind)); }
-    // Preview a line straight while it is being dragged, the same as it will
-    // end up. Watching a curve follow the mouse and then snap says the tool
-    // is doing something other than what it says.
-    if (p && p.type === 'bar' && scr && scr.length > 2) {
-      arguments[1] = [scr[0], scr[scr.length - 1]];
-    }
-    _paintMark.apply(this, arguments);
+    _paintMark.call(this, p, scr, col);
     if (kind) ctx.setLineDash([]);
   };
   function liveDrawing() {
@@ -3924,31 +4063,44 @@
   }
 
   function paintLineStyle() {
-    var box = $('lineStyle'); if (!box) return;
-    [].slice.call(box.querySelectorAll('button')).forEach(function (b) {
-      b.classList.toggle('on', (b.dataset.dash || '') === lineDash);
+    [$('lineStyle'), $('lineStyleProp')].forEach(function (box) {
+      if (!box) return;
+      if (!box.firstChild) box.innerHTML = styleListHTML(lineDash);
+      [].slice.call(box.querySelectorAll('button')).forEach(function (b) {
+        b.classList.toggle('on', (b.dataset.dash || '') === lineDash);
+      });
     });
   }
-  $('lineStyle') && $('lineStyle').addEventListener('click', function (e) {
-    var b = e.target.closest ? e.target.closest('button') : null;
-    if (!b) return;
-    lineDash = b.dataset.dash || '';
-    paintLineStyle();
-    // With a line already selected, change THAT line - picking a style and
-    // watching nothing happen is how a control gets written off as broken.
-    // Only while the Select tool is up, though: a line stays selected right
-    // after you draw it, so with a drawing tool in hand this would keep
-    // re-styling the line you just finished instead of setting up the next.
-    var hit = (tool === 'select') ? selectedDashable() : null;
-    if (hit) {
+
+  // The picker in the properties panel, beside the selected line's colour and
+  // weight - where it was asked for, and where you look when you want to
+  // change the line you just clicked.
+  function addStyleToInspector() {
+    var hit = selectedDashable();
+    if (!hit) return;
+    var body = $('inspBody'); if (!body || $('lineStyleProp')) return;
+    var wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="kd-lbl" style="margin-top:8px">Line style</div>' +
+                     '<div class="kd-modes kd-stylelist" id="lineStyleProp"></div>';
+    var del = body.querySelector('.del');
+    if (del) body.insertBefore(wrap, del); else body.appendChild(wrap);
+    var box = $('lineStyleProp');
+    box.innerHTML = styleListHTML(hit.dash || '');
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('button') : null;
+      if (!b) return;
+      var k = b.dataset.dash || '';
       pushUndo();
-      if (lineDash) hit.dash = lineDash; else delete hit.dash;
+      if (k) hit.dash = k; else delete hit.dash;
+      lineDash = k;                       // the next line follows the last pick
+      [].slice.call(box.querySelectorAll('button')).forEach(function (x) {
+        x.classList.toggle('on', (x.dataset.dash || '') === k);
+      });
+      paintLineStyle();
       lastSig = ''; render(); autosaveSoon();
-      toast('That line is now ' + (lineDash || 'solid'));
-    } else {
-      toast('The next line will be ' + (lineDash || 'solid'));
-    }
-  });
+    });
+  }
+
   function selectedDashable() {
     if (!sel || sel.kind !== 'path') return null;
     for (var i = 0; i < paths.length; i++) {
@@ -4006,6 +4158,7 @@
     if (reelPreview && !playing && !breakUntil) { reelPreview = false; reelAt = -1; }
     _render.apply(this, arguments);
     drawSizeHandle();
+    drawEndHandles();
     syncTimeline(false);
     // While recording, hand the freshly painted canvas to the encoder. Driving
     // the capture from the render loop rather than a fixed rate is what lets a
