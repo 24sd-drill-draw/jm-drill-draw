@@ -3814,11 +3814,21 @@
   // The Size slider in the panel still does the same job for a fine nudge.
   // ---------------------------------------------------------
   var HANDLE_R = 7;
+  // A mark with a time on it is only drawn inside its own window. The grab
+  // dots were ignoring that, so a text mark set to appear later still put a
+  // lime dot on the ice with nothing under it.
+  function markShowing(q) {
+    if (!q) return false;
+    if (q.delay == null) return true;
+    try { return markVisible(q); } catch (e) { return true; }
+  }
+
   function sizedPiece() {
     if (!sel || sel.kind !== 'piece') return null;
     var p = null;
     for (var i = 0; i < pieces.length; i++) if (pieces[i].id === sel.id) { p = pieces[i]; break; }
     if (!p) return null;
+    if (!markShowing(p)) return null;
     return (p.type === 'text' || p.type === 'image') ? p : null;
   }
   function pieceBox(p) {
@@ -3848,7 +3858,7 @@
     for (var i = 0; i < paths.length; i++) {
       var q = paths[i];
       if (q.id !== sel.id) continue;
-      if (NO_ENDS[q.type]) return null;
+      if (NO_ENDS[q.type] || !markShowing(q)) return null;
       // A curved skate route is driven by its anchors; the drawn points are
       // just the smoothed result, so the anchors are what has to move.
       var list = (q.anchors && q.anchors.length >= 2) ? q.anchors : q.pts;
