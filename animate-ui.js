@@ -1167,7 +1167,36 @@
     { src: 'images/stop-sign.png',    name: 'a stop sign',  label: 'STOP',     size: 1.0 },
     { src: 'images/door-handle.png',  name: 'a door handle', label: 'Handle',  size: 0.9 }
   ];
-  IMAGE_MARKS.forEach(function (m) { var i = new Image(); i.src = m.src; m.img = i; });
+  IMAGE_MARKS.forEach(function (m) { m.img = loadMarkImage(m.src); });
+
+  // app.js draws a dark box for a picture mark whose image has not arrived.
+  // Normally the file is already cached and you never see it, but the FIRST
+  // fetch of a new picture can stall - and a stalled request never fires load
+  // or error, so the box would sit there with nothing to clear it. Repaint
+  // when it lands, and if it has not landed in five seconds, ask again with a
+  // fresh URL so the stalled one is not reused.
+  function loadMarkImage(src, onReady) {
+    var im = new Image(), done = false, tried = false;
+    function ok() {
+      if (done) return;
+      done = true;
+      try { lastSig = ''; render(); } catch (e) { }
+      if (onReady) onReady(im);
+    }
+    im.onload = ok;
+    im.onerror = retry;
+    setTimeout(retry, 5000);
+    function retry() {
+      if (done || tried) return;
+      if (im.complete && im.naturalWidth > 0) { ok(); return; }
+      tried = true;
+      im.onload = ok;
+      im.onerror = function () { };
+      im.src = src + (src.indexOf('?') < 0 ? '?' : '&') + 'retry=' + Date.now();
+    }
+    im.src = src;
+    return im;
+  }
 
   var armed = null;              // {kind:'emoji', v} | {kind:'image', src, name}
 
@@ -1266,7 +1295,11 @@
     if (armed.kind === 'image') {
       // A crest is a picture piece. _src is the path, so the autosave stays
       // small and the file comes back from the offline cache on a plane.
-      var im = new Image(); im.src = armed.src;
+      // Paint again when the file lands. Without this the mark is drawn once,
+      // immediately, and app.js draws a dark box for an image that has not
+      // arrived yet - so placing a picture before its download finished left
+      // that box on the ice for good, with nothing to trigger a repaint.
+      var im = loadMarkImage(armed.src);
       p = { id: id(), type: 'image', x: w[0], y: w[1], size: armed.size || 1.1, rot: 0,
             color: null, num: '', label: '', img: im, _src: armed.src };
     } else {
