@@ -1933,7 +1933,10 @@
     // early and a 36-second reel came out at 16. Read the clip when it is
     // ready, and hold still when it is not.
     if (reelActive() && playing) {
-      if (vid && vid.duration && !vid.seeking && !vid.paused) {
+      if (clipLoading || reelSwitching) {
+        // mid-swap: tNow was set to the new segment's in-point and nothing
+        // read off the old clip may overwrite it
+      } else if (vid && vid.duration && !vid.seeking && !vid.paused) {
         reelClock = tNow = clamp(vid.currentTime * 1000, 0, T);
       } else if (reelClock != null) {
         tNow = reelClock;
@@ -3011,39 +3014,30 @@
   // past it. Now the fence is applied when the reel is built, so moving the
   // line takes effect straight away and moving it back out restores the cut
   // — the cut itself is never rewritten.
-  function fenceOf(c, ci) {
-    var lo = (ci === clipAt ? inMs : (c.inMs || 0));
-    var hi = (ci === clipAt ? outMs : (c.outMs || 0));
-    if (!hi) hi = c.T || 0;        // never trimmed: the whole clip is fair game
-    return hi ? { lo: lo, hi: hi } : null;
-  }
-  function fenced(s, f) {
-    if (!f) return s;
-    var a = Math.max(s.in, f.lo), b = Math.min(s.out, f.hi);
-    if (b - a < 100) return null;                     // the line excludes this cut
-    if (a === s.in && b === s.out) return s;          // untouched: keep the same object
-    var q = { in: a, out: b };
-    if (s.label) q.label = s.label;
-    return q;
-  }
+  // The in/out window is the TOOL you cut with, not a filter over the cuts you
+  // already made. It used to fence them: every segment of a clip was clipped
+  // to wherever the yellow handles happened to be sitting. Since the handles
+  // end up around the LAST cut you took - set in, set out, Add to reel, and
+  // the window stays there - every earlier cut on that clip fell outside it
+  // and was thrown out of the reel. Eight cuts on a clip, one in the export,
+  // and the badge on the tab still said 8 because the badge counts what you
+  // cut while the reel counted what survived the fence. A cut is a cut now:
+  // in/out only decides the export when there are no cuts at all.
   function reelList() {
     var out = [];
     if (!clips.length) {
       segments.forEach(function (s) {
         if (s.off) return;
-        var q = fenced(s, outMs ? { lo: inMs, hi: outMs } : null);
-        if (q) out.push({ ci: -1, seg: q });
+        out.push({ ci: -1, seg: s });
       });
       return out;
     }
     clips.forEach(function (c, ci) {
       if (!c.file) return;
       var segs = (ci === clipAt ? segments : c.segments) || [];
-      var f = fenceOf(c, ci);
       segs.slice().sort(function (a, b) { return a.in - b.in; }).forEach(function (s) {
         if (s.off) return;                // unticked in the clip list: not in this export
-        var q = fenced(s, f);
-        if (q) out.push({ ci: ci, seg: q, name: c.name });
+        out.push({ ci: ci, seg: s, name: c.name });
       });
     });
     return out;
@@ -3074,12 +3068,7 @@
     var h = '<tr><th></th><th>#</th><th>Clip</th><th>In</th><th>Len</th><th>Caption</th></tr>';
     rows.forEach(function (e, i) {
       var s = e.seg, use = s.off !== true;
-      // What this cut will actually export: the yellow line fences it. Show
-      // THAT length, not the one it was cut with, or the list says 12.1s
-      // while the export writes 5s.
-      var fz = e.ci >= 0 ? fenced(s, fenceOf(clips[e.ci], e.ci)) : s;
-      var len = fz ? fz.out - fz.in : 0;
-      var cut = !fz || fz !== s;               // the line has shortened it
+      var fz = s, len = s.out - s.in, cut = false;
       if (use) { on++; total += Math.max(0, len); }
       if (e.noFile) waiting++;
       h += '<tr class="' + (use ? '' : 'off') + (e.noFile ? ' needfile' : '') +
@@ -3406,6 +3395,13 @@
     // Move the clock first, and keep the freeze logic out until the file is
     // ready and the real seek has landed.
     clipLoading = true;
+    // reelClock holds the last reading taken from the CLIP. It belonged to the
+    // clip we are leaving, and the block in syncScrub falls back to it whenever
+    // there is no video to read - which is the whole of this load. So for the
+    // length of the switch the clock read the END of the previous clip, every
+    // segment of the new one looked already finished, and the reel skipped
+    // forward through them until only the last cut of the clip survived.
+    reelClock = null;
     tNow = Math.max(0, seekMs || 0);
     var keepW = VW, keepH = VH, fixed = (exporting || reelPreview);
     disposeVideo();
@@ -3434,7 +3430,7 @@
 
   function advanceReel() {
     if (!reelActive() || !playing) return false;
-    if (reelSwitching) { tNow = cardAt; return true; }   // card stays up while the next clip loads
+    if (reelSwitching || clipLoading) { tNow = cardAt; return true; }   // card stays up while the next clip loads
     if (breakUntil) {
       // card is up: hold the clock where the last segment ended, or the tick
       // loop crawls the playhead across the footage being skipped
