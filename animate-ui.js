@@ -1145,10 +1145,10 @@
     { t: 'Calls', e: ['➕', '➖', '✅', '❌', '⚠️', '\u{1F440}', '\u{1F3AF}', '\u{1F6D1}',
                       '❗', '❓', '⭐', '\u{1F525}', '\u{1F4AA}', '\u{1F9E0}',
                       '\u{1F44D}', '\u{1F44E}', '⏱️', '\u{1F504}', '⬆️',
-                      '⬇️', '\u{1F945}', '\u{1F3D2}'] },
+                      '⬇️', '\u{1F945}', '\u{1F3C6}', '\u{1F3D2}'] },
     { t: 'Faces', e: ['\u{1F62D}', '\u{1F622}', '\u{1F602}', '\u{1F621}', '\u{1F92C}', '\u{1F92F}',
                       '\u{1F633}', '\u{1F926}', '\u{1F937}', '\u{1F644}', '\u{1F624}', '\u{1F62E}',
-                      '\u{1F976}', '\u{1F480}', '\u{1FAE1}', '\u{1F60E}', '\u{1F4A9}', '\u{1F34E}', '\u{1F9C1}'] }
+                      '\u{1F976}', '\u{1F480}', '\u{1FAE1}', '\u{1F60E}', '\u{1F4A9}', '\u{1F34E}', '\u{1F366}', '\u{1F9C1}'] }
   ];
   // The crest goes on as a picture, not a glyph. _src is the file's path, not
   // a data URL: the autosave lives in localStorage and a PNG baked into every
