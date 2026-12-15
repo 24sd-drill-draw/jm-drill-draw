@@ -480,7 +480,7 @@ body.light-theme .seg,body.light-theme .zoomctl button{background:rgba(255,255,2
 .kd-clips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:5px 9px;
   border-bottom:1px solid var(--line);background:var(--navy2);min-height:0}
 .kd-clips:empty{display:none}
-.kd-clip{position:relative;display:flex;align-items:center;gap:6px;padding:4px 20px 4px 7px;
+.kd-clip{position:relative;display:flex;align-items:center;gap:6px;padding:4px 23px 4px 7px;
   border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--muted);
   font:700 11px/1 system-ui,sans-serif;cursor:pointer}
 .kd-clip b{display:grid;place-items:center;width:15px;height:15px;border-radius:4px;
@@ -491,9 +491,14 @@ body.light-theme .seg,body.light-theme .zoomctl button{background:rgba(255,255,2
 .kd-clip.need{border-style:dashed;opacity:.75}
 .kd-clipn{font-style:normal;padding:1px 5px;border-radius:7px;background:rgba(0,0,0,.25);font-size:9px}
 .kd-clip.on .kd-clipn{background:rgba(0,0,0,.2)}
-.kd-clipx{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:13px;height:13px;
-  border-radius:50%;font:800 10px/13px system-ui,sans-serif;font-style:normal;text-align:center;
-  background:transparent;color:inherit;opacity:.55}
+/* The tab itself is draggable, and `cursor` inherits, so the grab hand ran
+   right across the x and there was no sign it was a button. The x gets its
+   own cursor, a bigger target, and it shows up as soon as the tab is under
+   the pointer instead of waiting to be found. */
+.kd-clipx{position:absolute;right:3px;top:50%;transform:translateY(-50%);width:16px;height:16px;
+  border-radius:50%;font:800 11px/16px system-ui,sans-serif;font-style:normal;text-align:center;
+  background:transparent;color:inherit;opacity:.45;cursor:pointer}
+.kd-clip:hover .kd-clipx{opacity:.9}
 .kd-clipx:hover{background:#E8313A;color:#fff;opacity:1}
 .kd-clipadd{padding:4px 9px;border:1px dashed var(--line);border-radius:7px;background:transparent;
   color:var(--muted);font:700 11px/1 system-ui,sans-serif;cursor:pointer}

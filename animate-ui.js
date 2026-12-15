@@ -2371,6 +2371,9 @@
     toast(shortName(c.name) + ' is now clip ' + (at + 1));
   }
   $('kdClips').addEventListener('dragstart', function (e) {
+    // Pressing the x and moving a pixel used to start a reorder instead of a
+    // close, so the clip you meant to drop just shuffled along the strip.
+    if (e.target.closest && e.target.closest('.kd-clipx')) { e.preventDefault(); return; }
     var b = e.target.closest ? e.target.closest('.kd-clip') : null;
     if (!b) return;
     dragFrom = +b.dataset.clip;
