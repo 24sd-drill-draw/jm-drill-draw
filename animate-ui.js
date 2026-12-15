@@ -3862,6 +3862,40 @@
   // there is no way to drag it out of shape, which is what was asked for.
   // The Size slider in the panel still does the same job for a fine nudge.
   // ---------------------------------------------------------
+
+  // ---- picture marks never show as a grey box -------------------------------
+  // app.js draws a dark placeholder for an image piece whose file has not
+  // arrived. That is a debug artefact, not something Josh should ever see, and
+  // it has now survived two fixes aimed at the loading itself. So stop drawing
+  // it at all, and repair the piece instead: if its image is missing or came
+  // back broken, ask for the file again from the path the piece carries.
+  var _picTries = {};
+  function bareSrc(u) { return String(u || '').split('?')[0]; }
+
+  var _drawPieceShape = drawPieceShape;
+  drawPieceShape = function (c, p, scale, thumb) {
+    if (p && p.type === 'image') {
+      var im = p.img;
+      var usable = im && im.complete && im.naturalWidth > 0;
+      if (!usable) {
+        var broken = !im || (im.complete && !im.naturalWidth);
+        var src = bareSrc(p._src || (im && im.src));
+        if (broken && src) {
+          var n = _picTries[p.id] || 0;
+          if (n < 3) {
+            _picTries[p.id] = n + 1;
+            p.img = loadMarkImage(src + '?fix=' + Date.now());
+          } else if (n === 3) {
+            _picTries[p.id] = 4;
+            toast('Could not load the picture for one mark - it is still there, just not drawn');
+          }
+        }
+        return;        // draw NOTHING rather than the placeholder
+      }
+    }
+    return _drawPieceShape.apply(this, arguments);
+  };
+
   var HANDLE_R = 7;
   // A mark with a time on it is only drawn inside its own window. The grab
   // dots were ignoring that, so a text mark set to appear later still put a
