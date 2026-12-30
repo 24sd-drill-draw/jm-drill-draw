@@ -3885,7 +3885,10 @@ const LINE_ROWS=[
   ['f1l','f1c','f1r','d1l','d1r','g1'],
   ['f2l','f2c','f2r','d2l','d2r','g2'],
   ['f3l','f3c','f3r','d3l','d3r',null],
-  ['f4l','f4c','f4r','d4l','d4r',null]
+  ['f4l','f4c','f4r','d4l','d4r',null],
+  // Josh, Dec 29: the card has an optional Line 5 (forwards only). It gets a row on
+  // the sheet only when somebody is on it, so the usual four-row grid is untouched.
+  ['f5l','f5c','f5r',null,null,null]
 ];
 function saveLines(){
   try{ localStorage.setItem(LINES_KEY, JSON.stringify(LINES)); }catch(e){}
@@ -4408,9 +4411,11 @@ function practiceSheet(){
     return names.length ? '<div class="bench"><b>NOT SKATING:</b> '+esc(names.join(' · '))+'</div>' : '';
   };
   const lineupHTML=()=>{
-    let t='<table class="lineup">'+LINEUP_COLS.map(()=>'<col>').join('')+
+    const five=!!(found && ['f5l','f5c','f5r'].some(k=>(found.day.slots||{})[k]));
+    const nRows=LINEUP_ROWS+(five?1:0);
+    let t='<table class="lineup'+(five?' five':'')+'">'+LINEUP_COLS.map(()=>'<col>').join('')+
       '<tr>'+LINEUP_COLS.map(c=>'<th>'+c+'</th>').join('')+'</tr>';
-    for(let r=0;r<LINEUP_ROWS;r++){
+    for(let r=0;r<nRows;r++){
       const row=LINE_ROWS[r]||[];
       t+='<tr>'+LINEUP_COLS.map((_,c)=>{
         const slot=row[c];
@@ -4575,6 +4580,8 @@ function practiceSheet(){
     '.lineup td{height:26px;text-align:left;padding:0 2px 0 4px;font-weight:600;color:#222;'+
       'font-size:11.5px;letter-spacing:-.1px}'+
     // the number carries the row; the surname is support
+    // five rows: a hair shorter each, so the grid grows by about 11px, not 26
+    '.lineup.five td{height:23px}'+
     '.lineup td b{font-weight:800;color:#111;font-size:12px;'+
       'font-variant-numeric:tabular-nums;display:inline-block;min-width:16px;text-align:right}'+
     '.lineup td:empty{background:#FCFDFD}'+
