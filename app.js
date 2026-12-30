@@ -5169,12 +5169,25 @@ function showPractices(dir, saved){
   ov.innerHTML='<div class="libwrap"><div class="libhead"><b>Practices</b>'+
     '<span class="libdir">'+escapeHtml(dir.name)+' · '+saved.length+' saved'+
     (sessions.length?' · '+sessions.length+' ice on the calendar':'')+'</span>'+
+    '<button class="tbtn ghost" id="prFolder" title="Pick the Systems and Drills folder again">Change folder</button>'+
     '<button class="tbtn ghost" id="prClose">Close</button></div>'+noCal+
     '<div class="prlist">'+(html||'<p style="padding:14px">No practices and no ice on the calendar.</p>')+'</div>'+
     '<p class="prfoot">Opening a practice REPLACES the drills on the board. Build it just sets the date and time — your drills stay.</p></div>';
   document.body.appendChild(ov);
   const close=()=>ov.remove();
   ov.querySelector('#prClose').onclick=close;
+  // Josh, Dec 29: "no where to paste". Chrome remembers the folder it was given
+  // once and never asks again, so a handle gone stale (the Drive folder was
+  // re-made, or points somewhere empty) left this panel at "0 saved" with no
+  // way out except the Drill library. Same re-pick the library already has.
+  ov.querySelector('#prFolder').onclick=async()=>{
+    try{
+      const d=await window.showDirectoryPicker({id:'drillsDir', mode:'read'});
+      await libPut(d); CAL=null; close();
+      tryFolderLines(true).catch(()=>{});
+      openPractices();
+    }catch(e){ if(e && e.name!=='AbortError') toast('Could not open that folder'); }
+  };
   ov.onclick=e=>{ if(e.target===ov) close(); };
   ov.querySelectorAll('.pr-file').forEach(b=>{
     b.onclick=async()=>{
