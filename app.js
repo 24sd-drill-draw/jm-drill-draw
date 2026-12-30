@@ -4404,7 +4404,11 @@ function practiceSheet(){
     // an absence to explain to the team - he was never on the roster to be
     // missing from - and the card keeps carrying him forward on the bench long
     // after he is gone.
-    const names=(found.day.benchOrder||[]).filter(id=>!isGuestId(id)).map(id=>{
+    // benchOrder is a remembered order, not a roster of who is benched: it keeps
+    // names of players who have since been placed on a line (Dec 29: Rajcic and
+    // Osborne were on lines AND listed NOT SKATING). Anyone in a slot is skating.
+    const placed=new Set(Object.values(found.day.slots||{}).filter(Boolean));
+    const names=(found.day.benchOrder||[]).filter(id=>!isGuestId(id)&&!placed.has(id)).map(id=>{
       const p=playerCell(id);
       return (p.num?p.num+' ':'')+p.last;
     }).filter(Boolean);
